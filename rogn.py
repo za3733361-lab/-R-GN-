@@ -1,10 +1,29 @@
 """
-RØGN EMPIRE — ملف الموازنة والبيانات (Balance & Content)
-========================================================
-كل أرقام اللعبة موجودة هنا. أي تعديل في التوازن يتم من هذا الملف فقط.
+RØGN EMPIRE — نسخة الملف الواحد (Single-File Edition)
+=====================================================
+لعبة اقتصاد كاملة في ملف واحد: بنوك، عقارات، مناجم، بورصة، سيارات، جزر، منافسون، حماية.
+التشغيل:  python3 rogn_empire.py
+ثم افتح:  http://localhost:8765
+لا يحتاج أي مكتبات خارجية (فقط Python 3 القياسي).
 """
 
-# ─── أسواق المال والأسهم والسلع ───────────────────────────────
+import os
+import json
+import time
+import random
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
+
+PORT = int(os.environ.get("PORT", "8765"))
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+SAVE_FILE = os.path.join(BASE_DIR, "rogn_empire_save.json")
+LOCK = threading.RLock()
+
+# ══════════════════════════════════════════════════════════════
+#  القسم 1 — البيانات والتوازن (CONFIG)
+# ══════════════════════════════════════════════════════════════
+
 ASSETS = {
     "gold":   {"name": "سبائك الذهب الخالص",      "symbol": "XAU",  "base": 3400, "vol": 0.010},
     "copper": {"name": "خام النحاس الصناعي",       "symbol": "CU",   "base": 72,   "vol": 0.014},
@@ -13,14 +32,12 @@ ASSETS = {
     "energy": {"name": "صندوق الطاقة والصناعة",    "symbol": "ATOM", "base": 310,  "vol": 0.016},
 }
 
-# ─── مخططات المدينة ───────────────────────────────────────────
 DISTRICTS = {
     "d1": {"name": "القطاع السكني (A-1)",           "land_price": 50000},
     "d2": {"name": "داون تاون المال والأعمال (B-2)", "land_price": 250000},
     "d3": {"name": "الواجهة البحرية الملكية (C-3)",   "land_price": 1000000},
 }
 
-# ─── المباني ──────────────────────────────────────────────────
 BUILDINGS = {
     "house":     {"name": "فيلا مودرن",        "cost": 40000,   "rent": 1500,   "tier": 1,
                   "desc": "تصميم معماري عصري وحديقة خاصة."},
@@ -32,7 +49,6 @@ BUILDINGS = {
                   "desc": "أعلى برج في العاصمة، أرباح خيالية ونفوذ سيادي."},
 }
 
-# ─── المناجم ──────────────────────────────────────────────────
 MINE_SPECS = {
     "copper": {"name": "منجم النحاس", "cost": 150000, "rate": 30,  "cap": 3000,
                "m_cost": 50000,  "w_cost": 18000},
@@ -42,9 +58,6 @@ MINE_SPECS = {
                "m_cost": 300000, "w_cost": 95000},
 }
 
-# ─── السيارات (شراء / بيع / أسطول تأجير) ─────────────────────
-# rent = الدخل بالدقيقة إذا وضعت السيارة في أسطول التأجير
-# floor = الحد الأدنى لقيمة السيارة كنسبة من سعر الشراء (الاستهلاك)
 CAR_SPECS = {
     "family": {"name": "سيارة عائلية اقتصادية", "cost": 65000,   "rent": 350,   "floor": 0.35,
                "desc": "عملية وموفرة، دخل تأجير متواضع ومستقر."},
@@ -56,7 +69,6 @@ CAR_SPECS = {
                "desc": "تحفة متحركة، دخل خيالي لكل دقيقة تشغيل."},
 }
 
-# ─── الجزر ────────────────────────────────────────────────────
 ISLANDS = {
     "palm":  {"name": "جزيرة النخيل",        "price": 1200000, "income": 6500,
               "desc": "شاطئ استوائي ومنتجع سياحي عائلي."},
@@ -66,18 +78,12 @@ ISLANDS = {
               "desc": "مملكة خاصة بمراسي يخوت وحصن مالي مستقل."},
 }
 
-# ─── العمليات الإجرامية التقليدية ────────────────────────────
 CRIMES = {
     "hack":  {"name": "اختراق شبكة بنكية",          "reward": (3500, 10000),    "risk": 0.25, "jail": 25},
     "heist": {"name": "سطو مسلح على متجر مجوهرات",   "reward": (28000, 70000),   "risk": 0.45, "jail": 60},
     "vault": {"name": "تفجير خزانة البنك المركزي",   "reward": (130000, 500000), "risk": 0.72, "jail": 120},
 }
 
-# ─── المنافسون (لاعبون آخرون / شخصيات ذكاء اصطناعي) ──────────
-# net = صافي ثروتهم عند البدء، تنمو مع الوقت
-# guard = قوة حراستهم (ترفع احتمال الفشل عند سرقتهم)
-# loot_pct = نسبة الغنيمة من ثروتهم عند نجاح السطو
-# attack_pct = نسبة ما يسرقونه من كاشك إذا هاجموك ونجحت محاولتهم
 RIVALS = {
     "r1": {"name": "أبو العبد",          "net": 800000,   "growth": 0.004, "guard": 0.25,
            "loot_pct": 0.07, "attack_pct": 0.05, "jail": 45,  "emoji": "🕴️"},
@@ -89,170 +95,47 @@ RIVALS = {
            "loot_pct": 0.12, "attack_pct": 0.14, "jail": 150, "emoji": "👑"},
 }
 
-# ─── مستويات الحماية ──────────────────────────────────────────
 SECURITY_COST = {1: 80000, 2: 200000, 3: 500000, 4: 1200000, 5: 3000000}
 SECURITY_NAMES = {
     0: "بلا حماية", 1: "دورية ليلية", 2: "كاميرات مراقبة",
     3: "حراس مسلحون", 4: "درع رقمي", 5: "حصن منيع",
 }
 
-# ─── إعدادات عامة ─────────────────────────────────────────────
 BAIL_COST = 40000
-RIVAL_ATTACK_EVERY = 100      # ثانية بين محاولات هجوم المنافسين
-MIN_COLLECT = 100             # حد أدنى للتحصيل اليدوي
+RIVAL_ATTACK_EVERY = 100
+MIN_COLLECT = 100
 SCHEMA = 2
-"""
-RØGN EMPIRE — خادم الشبكة (HTTP Server)
-=======================================
-واجهة JSON بسيطة + تقديم ملفات الواجهة الثابتة.
-"""
-
-import os
-import json
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse
-
-import config as C
-import engine as E
-
-PORT = int(os.environ.get("PORT", "8765"))
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-STATIC_DIR = os.path.join(BASE_DIR, "static")
 
 
-class Server(ThreadingHTTPServer):
-    daemon_threads = True
-    allow_reuse_address = True
+class _Config:
+    pass
 
 
-def public_config():
-    """كل الثوابت التي تحتاجها الواجهة (لا أسرار هنا)."""
-    return {
-        "assets": C.ASSETS,
-        "districts": C.DISTRICTS,
-        "buildings": C.BUILDINGS,
-        "mines": C.MINE_SPECS,
-        "cars": C.CAR_SPECS,
-        "islands": C.ISLANDS,
-        "crimes": C.CRIMES,
-        "rivals": C.RIVALS,
-        "security_cost": C.SECURITY_COST,
-        "security_names": C.SECURITY_NAMES,
-        "bail_cost": C.BAIL_COST,
-        "schema": C.SCHEMA,
-    }
+C = _Config()
+C.ASSETS = ASSETS
+C.DISTRICTS = DISTRICTS
+C.BUILDINGS = BUILDINGS
+C.MINE_SPECS = MINE_SPECS
+C.CAR_SPECS = CAR_SPECS
+C.ISLANDS = ISLANDS
+C.CRIMES = CRIMES
+C.RIVALS = RIVALS
+C.SECURITY_COST = SECURITY_COST
+C.SECURITY_NAMES = SECURITY_NAMES
+C.BAIL_COST = BAIL_COST
+C.RIVAL_ATTACK_EVERY = RIVAL_ATTACK_EVERY
+C.MIN_COLLECT = MIN_COLLECT
+C.SCHEMA = SCHEMA
 
 
-def snapshot():
-    return {
-        "state": E.state,
-        "net_worth": E.net_worth(),
-        "now": E.now(),
-    }
-
-
-class Handler(BaseHTTPRequestHandler):
-    def reply(self, status, content, c_type="application/json"):
-        b = content.encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", c_type + "; charset=utf-8")
-        self.send_header("Content-Length", str(len(b)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(b)
-
-    def serve_static(self, path):
-        if path in ("/", "/index.html"):
-            fname = "index.html"
-        else:
-            fname = os.path.basename(path)  # منع التجوال خارج المجلد
-        fpath = os.path.join(STATIC_DIR, fname)
-        if not os.path.exists(fpath):
-            self.reply(404, "Not Found", "text/plain")
-            return
-        ext = os.path.splitext(fpath)[1].lower()
-        mime = {".html": "text/html", ".css": "text/css", ".js": "application/javascript",
-                ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml",
-                ".json": "application/json", ".ico": "image/x-icon"}.get(ext, "text/plain")
-        with open(fpath, "rb") as f:
-            data = f.read()
-        self.send_response(200)
-        self.send_header("Content-Type", mime + "; charset=utf-8")
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(data)
-
-    def do_GET(self):
-        path = urlparse(self.path).path
-        if path == "/api/state":
-            with E.LOCK:
-                E.run_simulation()
-                E.save_state()
-                self.reply(200, json.dumps({"ok": True, **snapshot()}, ensure_ascii=False))
-            return
-        if path == "/api/config":
-            self.reply(200, json.dumps(public_config(), ensure_ascii=False))
-            return
-        self.serve_static(path)
-
-    def do_POST(self):
-        if urlparse(self.path).path == "/api/act":
-            try:
-                length = int(self.headers.get("Content-Length", 0))
-                payload = json.loads(self.rfile.read(length).decode("utf-8"))
-            except Exception:
-                self.reply(400, json.dumps({"ok": False, "msg": "بيانات غير صالحة"}))
-                return
-            with E.LOCK:
-                E.run_simulation()
-                ok, msg = E.execute_action(payload)
-                E.save_state()
-                self.reply(200, json.dumps({"ok": ok, "msg": msg, **snapshot()}, ensure_ascii=False))
-            return
-        self.reply(404, "Not Found", "text/plain")
-
-    def log_message(self, format, *args):
-        pass
-
-
-if __name__ == "__main__":
-    server = Server(("0.0.0.0", PORT), Handler)
-    print(f"RØGN EMPIRE Studio — Server live on 0.0.0.0:{PORT}")
-    print(f"Schema v{C.SCHEMA} | save: {E.SAVE_FILE}")
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        server.server_close()
-"""
-RØGN EMPIRE — محرك اللعبة (Game Engine)
-======================================
-الحالة، المحاكاة الزمنية، وكل الإجراءات المتاحة للاعب.
-لا شيء هنا يعرف شيئاً عن الشبكة أو الواجهة.
-"""
-
-import os
-import json
-import time
-import random
-import threading
-
-import config as C
-
-SAVE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rogn_studio_save.json")
-LEGACY_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "rogn_master_save.json")
-LOCK = threading.RLock()
-
+# ══════════════════════════════════════════════════════════════
+#  القسم 2 — المحرك (ENGINE)
+# ══════════════════════════════════════════════════════════════
 
 def now():
     return time.time()
 
 
-# ─────────────────────────────────────────────────────────────
-#  الحالة
-# ─────────────────────────────────────────────────────────────
 def initial_state():
     prices, hist = {}, {}
     for k, v in C.ASSETS.items():
@@ -286,35 +169,10 @@ def initial_state():
         "next_rival_attack": now() + C.RIVAL_ATTACK_EVERY,
         "stats": {"earned": 0, "stolen": 0, "lost": 0},
         "logs": [
-            [time.strftime("%H:%M"), "تم تشغيل محرك RØGN EMPIRE 2.0 — استوديو التصميم الأول."],
+            [time.strftime("%H:%M"), "تم تشغيل محرك RØGN EMPIRE — النسخة المدمجة."],
             [time.strftime("%H:%M"), "اقتصاد حي: أسواق، عقارات، سيارات، جزر، ومنافسون حقيقون."],
         ],
     }
-
-
-def migrate_legacy():
-    """استرجاع تقدم اللاعب من النسخة القديمة إن وجد."""
-    if not os.path.exists(LEGACY_FILE):
-        return None
-    try:
-        with open(LEGACY_FILE, "r", encoding="utf-8") as f:
-            old = json.load(f)
-        if "cash" not in old:
-            return None
-        st = initial_state()
-        st["cash"] = old.get("cash", st["cash"])
-        st["bank"] = old.get("bank", st["bank"])
-        st["loan"] = old.get("loan", 0)
-        st["holdings"] = old.get("holdings", st["holdings"])
-        st["prices"] = old.get("prices", st["prices"])
-        st["history"] = old.get("history", st["history"])
-        st["last_market"] = old.get("last_market", now())
-        st["lands"] = old.get("lands", st["lands"])
-        st["mines"] = old.get("mines", st["mines"])
-        st["logs"].append([time.strftime("%H:%M"), "تم ترحيل أرشيف إمبراطوريتك من النسخة القديمة."])
-        return st
-    except Exception:
-        return None
 
 
 def load_state():
@@ -326,8 +184,7 @@ def load_state():
                 return d
         except Exception:
             pass
-    mig = migrate_legacy()
-    return mig if mig else initial_state()
+    return initial_state()
 
 
 state = load_state()
@@ -345,13 +202,9 @@ def log_msg(txt):
     state["logs"] = state["logs"][:40]
 
 
-# ─────────────────────────────────────────────────────────────
-#  المحاكاة الزمنية (تعمل مع كل طلب)
-# ─────────────────────────────────────────────────────────────
 def run_simulation():
     curr = now()
 
-    # 1) إيجارات العقارات
     for l in state["lands"]:
         b = C.BUILDINGS.get(l.get("building"))
         if b:
@@ -359,7 +212,6 @@ def run_simulation():
             l["rent_pool"] = round(l.get("rent_pool", 0) + (b["rent"] / 60.0) * (elapsed / 2.0), 1)
             l["last_rent"] = curr
 
-    # 2) إنتاج المناجم
     for m in state["mines"]:
         s = C.MINE_SPECS[m["kind"]]
         elapsed = curr - m.get("last", curr)
@@ -368,7 +220,6 @@ def run_simulation():
         m["stock"] = min(float(s["cap"]), m["stock"] + yield_rate * elapsed)
         m["last"] = curr
 
-    # 3) أسطول السيارات: دخل التأجير + استهلاك القيمة
     for c in state["cars"]:
         spec = C.CAR_SPECS[c["kind"]]
         elapsed = curr - c.get("last_rent", now())
@@ -377,14 +228,12 @@ def run_simulation():
         floor_val = spec["cost"] * spec["floor"]
         c["value"] = round(max(floor_val, c["value"] * (1 - 0.001 * elapsed)), 0)
 
-    # 4) دخل الجزر
     for isl in state["islands"]:
         spec = C.ISLANDS[isl["kind"]]
         elapsed = curr - isl.get("last", now())
         isl["income_pool"] = round(isl.get("income_pool", 0) + (spec["income"] / 60.0) * (elapsed / 2.0), 1)
         isl["last"] = curr
 
-    # 5) نبض البورصة
     if (curr - state.get("last_market", curr)) >= 3.0:
         for k, a in C.ASSETS.items():
             p = float(state["prices"][k])
@@ -395,7 +244,6 @@ def run_simulation():
             state["history"][k] = state["history"][k][-25:]
         state["last_market"] = curr
 
-    # 6) نمو ثروات المنافسين + محاولات الهجوم عليك
     for r in state["rivals"]:
         spec = C.RIVALS[r["id"]]
         elapsed = curr - r.get("last", now())
@@ -418,9 +266,6 @@ def run_simulation():
             log_msg(f"🛡️ صدّ حراسك هجوم {spec['emoji']} {spec['name']} قبل وصوله لخزنتك.")
 
 
-# ─────────────────────────────────────────────────────────────
-#  الصافي والثروة
-# ─────────────────────────────────────────────────────────────
 def net_worth():
     nw = state["cash"] + state["bank"]
     for k, v in state["holdings"].items():
@@ -436,9 +281,6 @@ def net_worth():
     return int(nw)
 
 
-# ─────────────────────────────────────────────────────────────
-#  الإجراءات
-# ─────────────────────────────────────────────────────────────
 def _int(d, key, default=0):
     try:
         return int(d.get(key, default))
@@ -452,7 +294,6 @@ def execute_action(d):
     if now() < state.get("jail_until", 0) and t not in ("bail", "status"):
         return False, f"أنت بالسجن! متبقي: {int(state['jail_until'] - now())} ثانية أو ادفع الكفالة."
 
-    # ── كفالة ──
     if t == "bail":
         if now() >= state.get("jail_until", 0):
             return False, "أنت طليق بالفعل."
@@ -463,7 +304,6 @@ def execute_action(d):
         log_msg(f"تم سداد كفالة {C.BAIL_COST:,} وإخلاء سبيلك فوراً.")
         return True, "خرجت من السجن بنجاح! احذر من الدوريات."
 
-    # ── البنك ──
     if t == "bank_op":
         amt = _int(d, "amt")
         if amt <= 0:
@@ -475,7 +315,6 @@ def execute_action(d):
             state["bank"] += amt
             log_msg(f"إيداع بنكي بقيمة +{amt:,} عملة.")
             return True, "تم حفظ الأموال بالخزينة الملكية."
-        amt = _int(d, "amt")
         if amt > state["bank"]:
             return False, "رصيد البنك لا يكفي."
         state["bank"] -= amt
@@ -483,7 +322,6 @@ def execute_action(d):
         log_msg(f"سحب كاش بقيمة {amt:,} عملة.")
         return True, "تم السحب إلى كاشك بنجاح."
 
-    # ── القروض ──
     if t == "take_loan":
         if state["loan"] > 0:
             return False, "لديك قرض غير مسدد حالياً."
@@ -505,7 +343,6 @@ def execute_action(d):
         state["loan"] = 0
         return True, "تم تصفية القرض وسجلك الائتماني ممتاز!"
 
-    # ── الأراضي ──
     if t == "buy_land":
         dist_id = d.get("district")
         if dist_id not in C.DISTRICTS:
@@ -526,7 +363,6 @@ def execute_action(d):
         log_msg(f"شراء صك الأرض #{new_id} في {C.DISTRICTS[dist_id]['name']}.")
         return True, "مبروك! تم تسجيل الصك باسمك وتثبيت موقعك بالخريطة 3D."
 
-    # ── البناء ──
     if t == "build_property":
         land = next((l for l in state["lands"] if l["id"] == _int(d, "land_id")), None)
         if not land or land.get("building"):
@@ -557,7 +393,6 @@ def execute_action(d):
         log_msg(f"تحصيل إيجارات بقيمة +{amt:,} من صك #{land['id']}.")
         return True, f"تم استلام {amt:,} عملة كاش أرباح صافية!"
 
-    # ── المناجم ──
     if t == "mine_upgrade":
         mine = next((m for m in state["mines"] if m["id"] == _int(d, "id")), None)
         if not mine:
@@ -588,7 +423,6 @@ def execute_action(d):
             log_msg(f"تصدير خام المنجم #{mine['id']} مقابل {tot:,} عملة.")
             return True, f"تم بيع الخام بالكامل وجنيت {tot:,} عملة كاش!"
 
-    # ── حجز منجم جديد ──
     if t == "mine_buy":
         kind = d.get("kind")
         if kind not in C.MINE_SPECS:
@@ -607,7 +441,6 @@ def execute_action(d):
         log_msg(f"⛏️ تم حجز [{s['name']}] رقم #{new_id} وبدأ الحفر.")
         return True, f"تم حجز {s['name']}! بدأ الإنتاج بمعدل {s['rate']} طن/دقيقة."
 
-    # ── البورصة ──
     if t == "trade_stock":
         a_id, side = d.get("asset"), d.get("side")
         qty = _int(d, "qty", 1)
@@ -630,7 +463,6 @@ def execute_action(d):
         log_msg(f"بيع {qty} من {C.ASSETS[a_id]['name']} بقيمة {tot:,}.")
         return True, "تم البيع وإيداع العائد في سيولتك."
 
-    # ── السيارات ──
     if t == "buy_car":
         kind = d.get("car")
         if kind not in C.CAR_SPECS:
@@ -672,7 +504,6 @@ def execute_action(d):
         log_msg(f"تحصيل أجور تأجير سيارة #{cid} بقيمة +{amt:,}.")
         return True, f"استلمت {amt:,} عملة من أسطول التأجير."
 
-    # ── الجزر ──
     if t == "buy_island":
         kind = d.get("island")
         if kind not in C.ISLANDS:
@@ -702,7 +533,6 @@ def execute_action(d):
         log_msg(f"تحصيل عائدات [{C.ISLANDS[isl['kind']]['name']}] بقيمة +{amt:,}.")
         return True, f"استلمت {amt:,} عملة من عائدات الجزيرة."
 
-    # ── الجريمة ──
     if t == "commit_crime":
         c_id = d.get("crime")
         if c_id not in C.CRIMES:
@@ -720,7 +550,6 @@ def execute_action(d):
         log_msg(f"💰 نجاح عملية [{c['name']}] وحصد غنيمة +{loot:,}!")
         return True, f"هروب نظيف! كسبت {loot:,} كاش."
 
-    # ── سرقة منافس ──
     if t == "rob_rival":
         rid = d.get("rival")
         if rid not in C.RIVALS:
@@ -741,7 +570,6 @@ def execute_action(d):
         log_msg(f"🚔 فشل السطو على {spec['name']}! سجن {spec['jail']} ثانية وغرامة {fine:,}.")
         return False, f"⚠️ حراس {spec['name']} أمسكوا بك! سجن {spec['jail']} ثانية وغرامة {fine:,}."
 
-    # ── الحماية ──
     if t == "buy_security":
         cur = state.get("security", 0)
         if cur >= 5:
@@ -756,7 +584,13 @@ def execute_action(d):
         return True, f"خرجت حمايتك للمستوى: {C.SECURITY_NAMES[nxt]}."
 
     return False, "إجراء غير معروف."
-<!DOCTYPE html>
+
+
+# ══════════════════════════════════════════════════════════════
+#  القسم 3 — الواجهة (HTML مدمجة بالكامل)
+# ══════════════════════════════════════════════════════════════
+
+HTML = r'''<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
@@ -764,7 +598,7 @@ def execute_action(d):
 <title>RØGN EMPIRE — استوديو الاقتصاد 2.0</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
-<script src="/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <style>
 :root{
   --bg:#04070b;--card:rgba(12,20,28,0.9);--border:rgba(226,196,126,0.22);
@@ -1006,7 +840,6 @@ function clearGroup(g){ while(g.children.length) g.remove(g.children[0]); }
 
 function update3D(){
   if(typeof THREE === 'undefined' || !cityGroup || !S) return;
-  // نحتفظ بالشبكة (أول عنصر) ونعيد رسم الأبنية
   while(cityGroup.children.length > 1) cityGroup.remove(cityGroup.children[cityGroup.children.length-1]);
 
   S.lands.forEach(l => {
@@ -1268,9 +1101,8 @@ function renderMining(){
     </div>`;}).join('')}</div>`;
 }
 
-/* شراء منجم (ميزة إضافية عبر نوع إجراء جديد) */
+/* شراء منجم */
 async function buyMine(kind){
-  // نستخدم إجراء عام: mine_buy
   const res = await fetch('/api/act',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'mine_buy',kind})});
   const d = await res.json();
   if(d.state){S=d.state;NW=d.net_worth;update3D();}
@@ -1432,4 +1264,98 @@ function enterGame(){
 window.addEventListener('DOMContentLoaded', boot);
 </script>
 </body>
-</html>
+</html>'''
+
+
+# ══════════════════════════════════════════════════════════════
+#  القسم 4 — الخادم (SERVER)
+# ══════════════════════════════════════════════════════════════
+
+def public_config():
+    return {
+        "assets": C.ASSETS,
+        "districts": C.DISTRICTS,
+        "buildings": C.BUILDINGS,
+        "mines": C.MINE_SPECS,
+        "cars": C.CAR_SPECS,
+        "islands": C.ISLANDS,
+        "crimes": C.CRIMES,
+        "rivals": C.RIVALS,
+        "security_cost": C.SECURITY_COST,
+        "security_names": C.SECURITY_NAMES,
+        "bail_cost": C.BAIL_COST,
+        "schema": C.SCHEMA,
+    }
+
+
+def snapshot():
+    return {
+        "state": state,
+        "net_worth": net_worth(),
+        "now": now(),
+    }
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+class Handler(BaseHTTPRequestHandler):
+    def reply(self, status, content, c_type="application/json"):
+        b = content.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", c_type + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(b)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_GET(self):
+        path = urlparse(self.path).path
+        if path in ("/", "/index.html"):
+            cfg_data = json.dumps(public_config(), ensure_ascii=False)
+            page = HTML.replace("__ROGN_CFG__", cfg_data)
+            self.reply(200, page, "text/html")
+            return
+        if path == "/api/state":
+            with LOCK:
+                run_simulation()
+                save_state()
+                self.reply(200, json.dumps({"ok": True, **snapshot()}, ensure_ascii=False))
+            return
+        if path == "/api/config":
+            self.reply(200, json.dumps(public_config(), ensure_ascii=False))
+            return
+        self.reply(404, "Not Found", "text/plain")
+
+    def do_POST(self):
+        if urlparse(self.path).path == "/api/act":
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            except Exception:
+                self.reply(400, json.dumps({"ok": False, "msg": "بيانات غير صالحة"}))
+                return
+            with LOCK:
+                run_simulation()
+                ok, msg = execute_action(payload)
+                save_state()
+                self.reply(200, json.dumps({"ok": ok, "msg": msg, **snapshot()}, ensure_ascii=False))
+            return
+        self.reply(404, "Not Found", "text/plain")
+
+    def log_message(self, format, *args):
+        pass
+
+
+if __name__ == "__main__":
+    server = Server(("0.0.0.0", PORT), Handler)
+    print(f"RØGN EMPIRE — Server live on 0.0.0.0:{PORT}")
+    print(f"Schema v{SCHEMA} | save: {SAVE_FILE}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
