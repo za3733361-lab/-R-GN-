@@ -789,7 +789,7 @@ window.addEventListener('DOMContentLoaded', () => {
 });
 </script>
 </body>
-</html>'''
+</html>
 
 if __name__ == "__main__":
     server = Server(("0.0.0.0", PORT), Handler)
