@@ -12,6 +12,11 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 SAVE_FILE = os.path.join(BASE_DIR, "rogn_save.json")
 LOCK = threading.RLock()
 
+# تعريف السيرفر بشكل صحيح لتفادي أي خطأ
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
 # أسواق المال والسلع
 ASSETS = {
     "gold":   {"name": "سبائك الذهب", "symbol": "XAU", "type": "metal", "base": 3400, "vol": 0.009, "dec": 0},
@@ -22,8 +27,8 @@ ASSETS = {
 }
 
 DISTRICTS = {
-    "d1": {"name": "مخطط الرمال", "desc": "حي حيوي ناشئ، رخيص التكلفة ومثالي لبناء الوحدات السكنية الأولى.", "land_price": 50000, "max_slots": 6},
-    "d2": {"name": "داون تاون العاصمة", "desc": "مركز الأعمال والشركات، كثافة عالية ومناسب للمعارض التجارية والعماير.", "land_price": 280000, "max_slots": 4},
+    "d1": {"name": "مخطط الرمال", "desc": "حي ناشئ، تكلفته في المتناول ومثالي لبناء الوحدات السكنية الأولى.", "land_price": 50000, "max_slots": 6},
+    "d2": {"name": "داون تاون العاصمة", "desc": "مركز الأعمال والشركات، حركة تجارية ضخمة ومناسب للمعارض والعماير.", "land_price": 280000, "max_slots": 4},
     "d3": {"name": "الواجهة البحرية الملكية", "desc": "أفخم أراضي الساحل، مخصصة للأبراج الشاهقة والفنادق الاستثمارية.", "land_price": 1200000, "max_slots": 3}
 }
 
@@ -159,7 +164,7 @@ def run_simulation():
                 state["inventory"][spec["output"]] = state["inventory"].get(spec["output"], 0) + (batches * spec["rate"])
             f["last"] = curr
 
-    # 4. نبض البورصة الحي
+    # 4. نبض البورصة
     if state["market_open"] and (curr - state.get("last_market", curr)) >= 3.5:
         for k, a in ASSETS.items():
             p = float(state["prices"][k])
@@ -188,7 +193,7 @@ def execute_action(d):
 
     if t == "bank_op":
         try: amt = int(d.get("amt", 0))
-        except: return False, "المبلغ غير صحيح."
+        except Exception: return False, "المبلغ غير صحيح."
         if amt <= 0: return False, "أدخل مبلغاً صحيحاً."
         mode = d.get("mode")
         if mode == "in":
@@ -207,7 +212,7 @@ def execute_action(d):
     if t == "take_loan":
         if state["loan"] > 0: return False, "لديك قرض سابق، سدده أولاً."
         try: amt = int(d.get("amt", 0))
-        except: amt = 0
+        except Exception: amt = 0
         if amt not in [100000, 300000, 1000000]: return False, "مبلغ القرض غير مطابق."
         repay = int(amt * 1.18)
         state["loan"] = repay
@@ -255,7 +260,7 @@ def execute_action(d):
 
     if t == "build_property":
         try: l_id = int(d.get("land_id"))
-        except: return False, "رقم الصك خاطئ."
+        except Exception: return False, "رقم الصك خاطئ."
         land = next((l for l in state["lands"] if l["id"] == l_id), None)
         if not land: return False, "الأرض غير موجودة."
         if land["building"]: return False, "الأرض عليها مبنى قائم بالفعل."
@@ -273,7 +278,7 @@ def execute_action(d):
 
     if t == "collect_rent":
         try: l_id = int(d.get("land_id"))
-        except: return False, "رقم الأرض غير صحيح."
+        except Exception: return False, "رقم الأرض غير صحيح."
         land = next((l for l in state["lands"] if l["id"] == l_id), None)
         if not land: return False, "الأرض غير متوفرة."
         amt = int(land.get("rent_pool", 0))
@@ -318,7 +323,7 @@ def execute_action(d):
 
     if t == "mine_upgrade":
         try: m_id = int(d.get("id"))
-        except: return False, "رقم المنجم خاطئ."
+        except Exception: return False, "رقم المنجم خاطئ."
         mine = next((m for m in state["mines"] if m["id"] == m_id), None)
         if not mine: return False, "المنجم غير موجود."
         s = MINE_SPECS[mine["kind"]]
@@ -346,7 +351,7 @@ def execute_action(d):
     if t == "trade_stock":
         a_id, side = d.get("asset"), d.get("side")
         try: qty = int(d.get("qty", 1))
-        except: return False, "الكمية خاطئة."
+        except Exception: return False, "الكمية خاطئة."
         if qty <= 0 or a_id not in ASSETS: return False, "بيانات الصفقة غير سليمة."
         p = state["prices"][a_id]
         tot = int(p * qty)
@@ -401,7 +406,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 length = int(self.headers.get("Content-Length", 0))
                 payload = json.loads(self.rfile.read(length).decode("utf-8"))
-            except:
+            except Exception:
                 self.reply(400, json.dumps({"ok": False, "msg": "خطأ في قراءة الطلب"}))
                 return
             with LOCK:
@@ -524,7 +529,6 @@ const CFG = __GAME_CONFIG__;
 let S = null;
 let currentTab = 'estate';
 
-// Synthesized Audio Engine (Web Audio API)
 const AudioCtx = window.AudioContext || window.webkitAudioContext;
 let actx = null;
 function playSfx(type){
@@ -644,7 +648,6 @@ function render(){
   view.innerHTML = html;
 }
 
-// 1. الأراضي والعقارات
 function renderEstate(){
   let landsHtml = S.lands.map(l => {
     const dist = CFG.districts[l.district];
@@ -703,7 +706,6 @@ function renderEstate(){
   </div>`;
 }
 
-// 2. المناجم والمصانع بأنيميشن حركي جبار
 function renderMines(){
   let minesHtml = S.mines.map(m => {
     const s = CFG.mines[m.kind];
@@ -715,31 +717,24 @@ function renderMines(){
         <span class="badge gold">خط حفر شغال</span>
       </div>
 
-      <!-- Animated Industrial Engine -->
       <div class="mine-scene">
         <svg viewBox="0 0 400 180" width="100%" height="100%">
-          <!-- Background Mountain & Shaft -->
           <polygon points="0,180 80,60 180,180" fill="#142129"/>
           <rect x="210" y="30" width="16" height="150" fill="#0c151a"/>
-          <!-- Steam vent -->
           <circle cx="218" cy="25" r="7" fill="#fff" class="steam"/>
           <circle cx="224" cy="18" r="5" fill="#fff" class="steam" style="animation-delay:0.5s"/>
-          <!-- Moving Piston -->
           <g transform="translate(190,40)">
             <rect x="0" y="0" width="12" height="60" fill="#334155" class="piston"/>
             <rect x="-8" y="55" width="28" height="14" fill="#64748b"/>
           </g>
-          <!-- Rotating Cogwheel -->
           <g class="cogwheel" style="transform-origin: 290px 90px">
             <circle cx="290" cy="90" r="28" fill="#1e293b" stroke="${oreColor}" stroke-width="4" stroke-dasharray="8 6"/>
             <circle cx="290" cy="90" r="10" fill="#475569"/>
           </g>
-          <!-- Drill Mast and Vibrating Bit -->
           <line x1="80" y1="180" x2="80" y2="40" stroke="#475569" stroke-width="8"/>
           <g class="drill-head" transform="translate(70,90)">
             <polygon points="10,0 2,40 18,40" fill="${oreColor}"/>
           </g>
-          <!-- Conveyor Belt with moving Ore -->
           <rect x="250" y="140" width="150" height="10" rx="4" fill="#1e293b"/>
           <circle cx="260" cy="136" r="5" fill="${oreColor}" class="nugget"/>
           <circle cx="295" cy="136" r="6" fill="${oreColor}" class="nugget" style="animation-delay:0.7s"/>
@@ -797,7 +792,6 @@ function renderMines(){
   </div>`;
 }
 
-// 3. البورصة والأسواق
 function renderMarket(){
   return `
   <h2>📈 البورصة العامة والأسواق المالية</h2>
@@ -823,7 +817,6 @@ function renderMarket(){
   </div>`;
 }
 
-// 4. البنك والقروض
 function renderBank(){
   return `
   <h2>💳 البنك المركزي والخزينة الملكية</h2>
@@ -858,7 +851,6 @@ function renderBank(){
   </div>`;
 }
 
-// 5. الحرامية والسرقات
 function renderCrime(){
   return `
   <h2>🔫 العمليات الخاصة وعالم الحرامية</h2>
