@@ -9,66 +9,92 @@ from urllib.parse import urlparse
 
 PORT = int(os.environ.get("PORT", "8765"))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-SAVE_FILE = os.path.join(BASE_DIR, "rogn_local.json")
+SAVE_FILE = os.path.join(BASE_DIR, "rogn_save.json")
 LOCK = threading.RLock()
 
+# أسواق المال والسلع
 ASSETS = {
-    "gold":   {"name": "الذهب", "symbol": "XAU", "type": "metal", "typeName": "ملاذ آمن", "base": 3260, "vol": 0.007, "dec": 0},
-    "copper": {"name": "النحاس", "symbol": "CU", "type": "metal", "typeName": "معدن صناعي", "base": 64.8, "vol": 0.011, "dec": 1},
-    "iron":   {"name": "الحديد", "symbol": "FE", "type": "metal", "typeName": "صناعة وإنشاء", "base": 42.5, "vol": 0.010, "dec": 1},
-    "tech":   {"name": "نسيج للتقنية", "symbol": "NTS", "type": "stock", "typeName": "تقنية وشرائح", "base": 520, "vol": 0.019, "dec": 2},
-    "energy": {"name": "أفق للطاقة", "symbol": "AHR", "type": "stock", "typeName": "طاقة ومرافق", "base": 340, "vol": 0.016, "dec": 2}
+    "gold":   {"name": "سبائك الذهب", "symbol": "XAU", "type": "metal", "base": 3400, "vol": 0.009, "dec": 0},
+    "copper": {"name": "خام النحاس",  "symbol": "CU",  "type": "metal", "base": 68,   "vol": 0.013, "dec": 1},
+    "iron":   {"name": "خام الحديد",   "symbol": "FE",  "type": "metal", "base": 45,   "vol": 0.011, "dec": 1},
+    "tech":   {"name": "سهم تقنية RØGN", "symbol": "TCX", "type": "stock", "base": 510,  "vol": 0.020, "dec": 2},
+    "energy": {"name": "سهم الطاقة والصناعة", "symbol": "NRG", "type": "stock", "base": 310,  "vol": 0.015, "dec": 2}
 }
 
-MINE_TYPES = {
-    "copper": {"name": "منجم النحاس", "resource": "copper", "price": 180000, "rate": 24, "crew": 4, "capacity": 1500,
-               "machine_cost": 48000, "worker_cost": 20000, "storage_cost": 32000, "storage_add": 500,
-               "desc": "مدخل ممتاز لعالم التعدين؛ إنتاج منتظم وخام يحتاجه قطاع البناء."},
-    "iron":   {"name": "منجم الحديد", "resource": "iron", "price": 310000, "rate": 34, "crew": 5, "capacity": 2200,
-               "machine_cost": 72000, "worker_cost": 27000, "storage_cost": 45000, "storage_add": 700,
-               "desc": "إنتاج كثيف يرتبط بقطاع البنية التحتية والمصانع."},
-    "gold":   {"name": "منجم الذهب", "resource": "gold", "price": 1250000, "rate": 1.35, "crew": 5, "capacity": 100,
-               "machine_cost": 320000, "worker_cost": 95000, "storage_cost": 135000, "storage_add": 20,
-               "desc": "استثمار ثقيل ورأس مال كبير؛ الذهب قليل الوزن عالي القيمة."}
+DISTRICTS = {
+    "d1": {"name": "مخطط الرمال", "desc": "حي حيوي ناشئ، رخيص التكلفة ومثالي لبناء الوحدات السكنية الأولى.", "land_price": 50000, "max_slots": 6},
+    "d2": {"name": "داون تاون العاصمة", "desc": "مركز الأعمال والشركات، كثافة عالية ومناسب للمعارض التجارية والعماير.", "land_price": 280000, "max_slots": 4},
+    "d3": {"name": "الواجهة البحرية الملكية", "desc": "أفخم أراضي الساحل، مخصصة للأبراج الشاهقة والفنادق الاستثمارية.", "land_price": 1200000, "max_slots": 3}
 }
 
-JOBS = {
-    "analysis": {"name": "تحليل محفظة استثمارية", "wage": 18000, "desc": "راجع أداء الأصول وقدّم توصية لمجلس إدارة صغير."},
-    "site":     {"name": "إدارة عقد توريد", "wage": 29000, "desc": "نسّق توريد المواد لشركة مقاولات واستلم أجرك."},
-    "board":    {"name": "عرض استراتيجي لمجلس الأعمال", "wage": 46000, "desc": "مهمة قيادية بعائد أعلى مخصصة لمن لديه خطة واضحة."}
+BUILDINGS = {
+    "house":     {"name": "فيلا سكنية",      "cost": 35000,   "rent": 1400,  "districts": ["d1", "d2"], "desc": "إيجار دوري مستقر ومستأجرين دائمين."},
+    "apartment": {"name": "عمارة استثمارية",  "cost": 160000,  "rent": 6800,  "districts": ["d1", "d2"], "desc": "شقق مفروشة بعائد نقدي ممتاز."},
+    "mall":      {"name": "مجمع تجاري",     "cost": 550000,  "rent": 24000, "districts": ["d2", "d3"], "desc": "معارض ومطاعم تولد تدفقاً مالياً ضخماً."},
+    "tower":     {"name": "برج RØGN الإداري", "cost": 2500000, "rent": 115000,"districts": ["d3"],       "desc": "ناطحة سحاب استثمارية تدر أرباحاً هائلة."}
 }
 
-CONFIG = {"assets": ASSETS, "mines": MINE_TYPES, "jobs": JOBS}
+FACTORIES = {
+    "smelter": {"name": "مجمع صهر الحديد", "cost": 220000, "input": "iron", "output": "steel", "rate": 25, "desc": "يحول خام الحديد إلى قضبان تسليح صلبة."},
+    "cables":  {"name": "مصنع كابلات النحاس", "cost": 380000, "input": "copper", "output": "wire", "rate": 18, "desc": "تصنيع أسلاك وكابلات كهربائية صناعية."},
+    "chips":   {"name": "مختبر معالجات الذهب", "cost": 1600000, "input": "gold", "output": "microchip", "rate": 3, "desc": "تقنية دقيقة تحول سبائك الذهب لرقائق ذكاء اصطناعي."}
+}
+
+PRODUCTS = {
+    "steel":     {"name": "حديد تسليح مقوّى", "price": 120},
+    "wire":      {"name": "كابلات طاقة فائقة", "price": 210},
+    "microchip": {"name": "رقاقات حوسبة خارقة", "price": 11500}
+}
+
+MINE_SPECS = {
+    "copper": {"name": "منجم النحاس", "res": "copper", "cost": 120000, "rate": 28, "crew": 4, "cap": 2500, "m_cost": 45000, "w_cost": 16000},
+    "iron":   {"name": "منجم الحديد",  "res": "iron",   "cost": 240000, "rate": 45, "crew": 5, "cap": 3500, "m_cost": 65000, "w_cost": 22000},
+    "gold":   {"name": "منجم الذهب",   "res": "gold",   "cost": 950000, "rate": 1.8, "crew": 5, "cap": 250,  "m_cost": 280000, "w_cost": 85000}
+}
+
+CRIMES = {
+    "pocket": {"name": "نشل حقائب في السوق", "reward": (1200, 4000), "risk": 0.22, "jail": 25, "desc": "عملية خفيفة وسريعة بين الزحام."},
+    "store":  {"name": "اقتحام متجر إلكترونيات", "reward": (15000, 38000), "risk": 0.42, "jail": 60, "desc": "سطو في منتصف الليل على خزنة المتجر."},
+    "bank":   {"name": "تفجير خزنة البنك المركزي", "reward": (90000, 320000), "risk": 0.70, "jail": 120, "desc": "عملية هوليوودية عالية الخطورة وثروة طائلة."}
+}
 
 def now():
     return time.time()
 
 def initial_state():
-    prices, histories = {}, {}
-    for key, asset in ASSETS.items():
-        prices[key] = asset["base"]
-        series = []
-        for i in range(42):
-            wave = math.sin(i / 4.2 + len(key)) * 0.008
-            series.append(asset["base"] * (0.985 + wave + i * 0.0002))
-        series[-1] = asset["base"]
-        histories[key] = series
-
-    first_mine = {"id": 1, "kind": "copper", "stock": 420.0, "capacity": MINE_TYPES["copper"]["capacity"],
-                  "machines": 2, "workers": 8, "condition": 96.0, "last": now()}
+    prices, hist = {}, {}
+    for k, v in ASSETS.items():
+        prices[k] = v["base"]
+        hist[k] = [v["base"]] * 30
 
     return {
-        "cash": 380000, "bank": 620000,
-        "holdings": {"gold": 3, "copper": 0, "iron": 0, "tech": 85, "energy": 50},
-        "prices": prices, "history": histories, "last_market": now(), "market_open": True,
-        "mines": [first_mine],
-        "logs": [[time.strftime("%H:%M"), "تم تفعيل حسابك الاستثماري في بنك RØGN"],
-                 [time.strftime("%H:%M"), "انتقلت ملكية منجم النحاس الأول إلى اسمك"]],
-        "news": ["المستثمرون يترقبون بيانات الطلب العالمي على النحاس",
-                 "شركات التقنية تواصل الاستثمار في مراكز البيانات",
-                 "حالة السوق المبكرة تشير إلى تفاؤل حذر"],
-        "admin_logs": ["النظام: تم اعتماد البيئة الاقتصادية", "النظام: فُتحت بورصة RØGN"],
-        "work_ready": 0
+        "cash": 200000,
+        "bank": 250000,
+        "loan": 0,
+        "jail_until": 0,
+        "shield_until": 0,
+        "holdings": {k: 0 for k in ASSETS},
+        "inventory": {k: 0 for k in PRODUCTS},
+        "prices": prices,
+        "history": hist,
+        "last_market": now(),
+        "market_open": True,
+        "lands": [
+            {"id": 1, "district": "d1", "building": "house", "rent_pool": 0, "last_rent": now()}
+        ],
+        "mines": [
+            {"id": 1, "kind": "copper", "stock": 150.0, "cap": 2500, "machines": 1, "workers": 4, "last": now()}
+        ],
+        "factories": [],
+        "logs": [
+            [time.strftime("%H:%M"), "مرحباً بك في إمبراطورية RØGN الاقتصادية."],
+            [time.strftime("%H:%M"), "تم تسليمك صك أرض وبناء سكني ومنجم نحاس لبدء أعمالك."]
+        ],
+        "news": [
+            "طفرة عقارية تجتاح العاصمة والطلب على صكوك الأراضي يصل مستويات تاريخية.",
+            "البنك المركزي يطرح حزم تمويل وقروض للمشاريع الصناعية الكبرى.",
+            "الشرطة ترفع حالة التأهب لمكافحة عصابات السطو وسرقة الخزائن."
+        ]
     }
 
 def load_state():
@@ -76,7 +102,7 @@ def load_state():
         try:
             with open(SAVE_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
-            if "mines" in data and "prices" in data:
+            if "lands" in data and "cash" in data:
                 return data
         except Exception:
             pass
@@ -85,247 +111,266 @@ def load_state():
 state = load_state()
 
 def save_state():
-    temporary = SAVE_FILE + ".tmp"
-    with open(temporary, "w", encoding="utf-8") as f:
+    tmp = SAVE_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(state, f, ensure_ascii=False)
-    os.replace(temporary, SAVE_FILE)
+    os.replace(tmp, SAVE_FILE)
 
-def log_action(text):
+def log_event(text):
     state["logs"].insert(0, [time.strftime("%H:%M"), text])
-    state["logs"] = state["logs"][:35]
+    state["logs"] = state["logs"][:40]
 
-def admin_log(text):
-    state["admin_logs"].insert(0, text)
-    state["admin_logs"] = state["admin_logs"][:30]
+def is_jailed():
+    return now() < state.get("jail_until", 0)
 
-def mine_rate(m):
-    spec = MINE_TYPES[m["kind"]]
-    needed = max(1, m["machines"] * spec["crew"])
-    labor = min(1.0, m["workers"] / needed)
-    return m["machines"] * spec["rate"] * labor * (m["condition"] / 100.0)
+def run_simulation():
+    curr = now()
+    
+    # 1. إيجارات العقارات
+    for l in state["lands"]:
+        if l["building"] and l["building"] in BUILDINGS:
+            b = BUILDINGS[l["building"]]
+            elapsed = curr - l.get("last_rent", curr)
+            earned = (b["rent"] / 60.0) * (elapsed / 2.0)
+            l["rent_pool"] = round(l.get("rent_pool", 0) + earned, 1)
+            l["last_rent"] = curr
 
-def produce():
-    current = now()
+    # 2. إنتاج المناجم
     for m in state["mines"]:
-        elapsed = max(0, min(4 * 3600, current - m.get("last", current)))
-        made = mine_rate(m) * elapsed / 60.0
-        m["stock"] = min(float(m["capacity"]), m["stock"] + made)
-        m["last"] = current
+        s = MINE_SPECS[m["kind"]]
+        needed = max(1, m["machines"] * s["crew"])
+        labor = min(1.0, m["workers"] / needed)
+        elapsed = curr - m.get("last", curr)
+        rate_min = m["machines"] * s["rate"] * labor
+        made = rate_min * (elapsed / 60.0)
+        m["stock"] = min(float(m["cap"]), m["stock"] + made)
+        m["last"] = curr
 
-def update_market():
-    if not state["market_open"]:
-        state["last_market"] = now()
-        return
-    current = now()
-    elapsed = current - state.get("last_market", current)
-    if elapsed < 4:
-        return
-    steps = max(1, min(20, int(elapsed // 4)))
-    for key, asset in ASSETS.items():
-        price = float(state["prices"][key])
-        for _ in range(steps):
-            movement = (random.random() - 0.49) * asset["vol"]
-            pull = (asset["base"] - price) / asset["base"] * 0.012
-            price *= 1 + movement + pull
-            price = max(asset["base"] * 0.5, min(asset["base"] * 1.8, price))
-            state["history"][key].append(price)
-            state["history"][key] = state["history"][key][-48:]
-        state["prices"][key] = round(price, 3)
-    state["last_market"] = current
+    # 3. خطوط المصانع
+    for f in state.get("factories", []):
+        spec = FACTORIES[f["kind"]]
+        elapsed = curr - f.get("last", curr)
+        if elapsed >= 8:
+            batches = int(elapsed // 8)
+            needed_ore = batches * 4
+            m_src = next((m for m in state["mines"] if MINE_SPECS[m["kind"]]["res"] == spec["input"] and m["stock"] >= needed_ore), None)
+            if m_src:
+                m_src["stock"] -= needed_ore
+                state["inventory"][spec["output"]] = state["inventory"].get(spec["output"], 0) + (batches * spec["rate"])
+            f["last"] = curr
 
-def find_mine(mine_id):
-    for mine in state["mines"]:
-        if mine["id"] == mine_id:
-            return mine
-    return None
+    # 4. نبض البورصة الحي
+    if state["market_open"] and (curr - state.get("last_market", curr)) >= 3.5:
+        for k, a in ASSETS.items():
+            p = float(state["prices"][k])
+            p *= 1 + (random.random() - 0.493) * a["vol"]
+            p = max(a["base"] * 0.4, min(a["base"] * 2.8, p))
+            state["prices"][k] = round(p, 2 if a["type"] == "stock" else 1)
+            state["history"][k].append(p)
+            state["history"][k] = state["history"][k][-35:]
+        state["last_market"] = curr
 
-def parse_positive_int(value):
-    try:
-        number = int(value)
-        if number <= 0 or number > 1000000000:
-            return None
-        return number
-    except Exception:
-        return None
+def execute_action(d):
+    t = d.get("type")
 
-def execute_action(data):
-    kind = data.get("type")
+    if is_jailed() and t not in ["bail", "status"]:
+        left = int(state["jail_until"] - now())
+        return False, f"أنت بالسجن! متبقي: {left} ثانية أو ادفع الكفالة فوراً."
 
-    if kind == "bank":
-        amount = parse_positive_int(data.get("amount"))
-        if not amount:
-            return False, "اكتب مبلغًا صحيحًا أكبر من صفر."
-        if data.get("mode") == "in":
-            if amount > state["cash"]:
-                return False, "السيولة الموجودة باليد لا تكفي."
-            state["cash"] -= amount
-            state["bank"] += amount
-            log_action(f"إيداع {amount:,} عملة في حسابك البنكي")
-            return True, "تم الإيداع وحفظ الحركة في السجل."
-        if data.get("mode") == "out":
-            if amount > state["bank"]:
-                return False, "رصيدك البنكي لا يكفي."
-            state["bank"] -= amount
-            state["cash"] += amount
-            log_action(f"سحب {amount:,} عملة من الحساب البنكي")
-            return True, "تم السحب وأُضيف المبلغ إلى سيولتك."
-        return False, "عملية بنكية غير معروفة."
+    if t == "bail":
+        if not is_jailed(): return False, "أنت لست بالسجن."
+        cost = 35000
+        if state["cash"] < cost: return False, f"الكفالة {cost:,} عملة وسيولتك لا تكفي."
+        state["cash"] -= cost
+        state["jail_until"] = 0
+        log_event(f"تم الإفراج عنك بعد سداد كفالة {cost:,} عملة.")
+        return True, "خرجت من السجن بنجاح! احذر من الدوريات."
 
-    if kind == "trade":
-        asset_id, qty, side = data.get("asset"), parse_positive_int(data.get("qty")), data.get("side")
-        if asset_id not in ASSETS or not qty:
-            return False, "الأصل أو الكمية غير صحيحة."
-        if not state["market_open"]:
-            return False, "التداول متوقف حاليًا بأمر إدارة السوق."
-        unit_price, asset_name = state["prices"][asset_id], ASSETS[asset_id]["name"]
-        if side == "buy":
-            total = round(unit_price * qty)
-            if total > state["cash"]:
-                return False, f"تحتاج {total:,} عملة وسيولتك لا تكفي."
-            state["cash"] -= total
-            state["holdings"][asset_id] = state["holdings"].get(asset_id, 0) + qty
-            log_action(f"شراء {qty} من {asset_name} مقابل {total:,} عملة")
-            return True, f"نُفذت صفقة شراء {asset_name} فورًا."
-        if side == "sell":
-            owned = state["holdings"].get(asset_id, 0)
-            if qty > owned:
-                return False, "الكمية المطلوبة أكبر مما تملك."
-            total = round(unit_price * qty)
-            state["holdings"][asset_id] = owned - qty
-            state["cash"] += total
-            log_action(f"بيع {qty} من {asset_name} بقيمة {total:,} عملة")
-            return True, "تم البيع ودخلت العائدات إلى سيولتك."
-        return False, "نوع الصفقة غير صحيح."
+    if t == "bank_op":
+        try: amt = int(d.get("amt", 0))
+        except: return False, "المبلغ غير صحيح."
+        if amt <= 0: return False, "أدخل مبلغاً صحيحاً."
+        mode = d.get("mode")
+        if mode == "in":
+            if amt > state["cash"]: return False, "لا تملك هذا المبلغ باليد."
+            state["cash"] -= amt
+            state["bank"] += amt
+            log_event(f"إيداع مصرفي: +{amt:,} عملة.")
+            return True, "تم الإيداع بالبنك بنجاح."
+        elif mode == "out":
+            if amt > state["bank"]: return False, "رصيدك بالبنك غير كافٍ."
+            state["bank"] -= amt
+            state["cash"] += amt
+            log_event(f"سحب نقدي: {amt:,} عملة.")
+            return True, "تم سحب المبلغ إلى الكاش."
 
-    if kind == "work":
-        job_id = data.get("job")
-        if job_id not in JOBS:
-            return False, "الوظيفة غير موجودة."
-        remaining = state["work_ready"] - now()
-        if remaining > 0:
-            return False, f"فترة الراحة مستمرة؛ انتظر {math.ceil(remaining)} ثانية."
-        wage = JOBS[job_id]["wage"]
-        state["cash"] += wage
-        state["work_ready"] = now() + 10
-        log_action(f"إنجاز مهمة: {JOBS[job_id]['name']} بأجر {wage:,} عملة")
-        return True, f"تم إنجاز المهمة وأُضيف {wage:,} عملة إلى حسابك."
+    if t == "take_loan":
+        if state["loan"] > 0: return False, "لديك قرض سابق، سدده أولاً."
+        try: amt = int(d.get("amt", 0))
+        except: amt = 0
+        if amt not in [100000, 300000, 1000000]: return False, "مبلغ القرض غير مطابق."
+        repay = int(amt * 1.18)
+        state["loan"] = repay
+        state["cash"] += amt
+        log_event(f"استلام تمويل بنكي بقيمة {amt:,} (السداد: {repay:,}).")
+        return True, f"تم استلام القرض بنجاح! السداد المطلوب: {repay:,} عملة."
 
-    if kind == "buy_mine":
-        mine_kind = data.get("mine_kind")
-        if mine_kind not in MINE_TYPES:
-            return False, "نوع المنجم غير موجود."
-        spec = MINE_TYPES[mine_kind]
-        if state["cash"] < spec["price"]:
-            return False, f"تحتاج {spec['price']:,} عملة من السيولة لشراء هذا المنجم."
-        state["cash"] -= spec["price"]
-        new_id = max([m["id"] for m in state["mines"]] + [0]) + 1
-        state["mines"].append({"id": new_id, "kind": mine_kind, "stock": 0.0, "capacity": spec["capacity"],
-                                "machines": 1, "workers": spec["crew"], "condition": 100.0, "last": now()})
-        log_action(f"شراء {spec['name']} الجديد بتكلفة {spec['price']:,} عملة")
-        return True, "انتقلت ملكية المنجم إليك، وأصبح خط الإنتاج يعمل."
+    if t == "pay_loan":
+        if state["loan"] <= 0: return False, "ليس عليك أي ديون حالية."
+        due = state["loan"]
+        if state["cash"] < due: return False, f"تحتاج {due:,} عملة لسداد الدين كاملاً."
+        state["cash"] -= due
+        state["loan"] = 0
+        log_event(f"سداد كامل القرض البنكي بقيمة {due:,} عملة.")
+        return True, "تمت تصفية القرض وأصبح سجلك الائتماني ممتازاً!"
 
-    if kind == "market_toggle":
-        state["market_open"] = not state["market_open"]
-        message = "أُعيد فتح التداول" if state["market_open"] else "أُوقف التداول مؤقتًا"
-        admin_log(f"غرفة المالك: {message}")
-        state["news"].insert(0, f"بيان رسمي: {message} في سوق RØGN")
-        return True, message + "."
-
-    if kind == "event":
-        event = data.get("event")
-        if event == "tech_boom":
-            state["prices"]["tech"] *= 1.13; state["prices"]["energy"] *= 1.07
-            news = "طفرة تقنية تقود الأسواق: شركات التقنية والطاقة تصعد بقوة"
-        elif event == "gold_demand":
-            state["prices"]["gold"] *= 1.1
-            news = "تزايد الطلب على الملاذات الآمنة يدفع الذهب للارتفاع"
-        elif event == "industrial":
-            state["prices"]["copper"] *= 1.12; state["prices"]["iron"] *= 1.11
-            news = "مشروعات البنية التحتية ترفع الطلب على النحاس والحديد"
-        elif event == "shock":
-            state["prices"]["tech"] *= 0.85; state["prices"]["energy"] *= 0.91
-            news = "صدمة في الأسواق: أسهم التقنية تشهد موجة بيع واسعة"
-        elif event == "calm":
-            for key, asset in ASSETS.items():
-                state["prices"][key] = state["prices"][key] * 0.7 + asset["base"] * 0.3
-            news = "تدخلات هادئة تعيد السوق إلى مسار أكثر استقرارًا"
+    if t == "commit_crime":
+        c_id = d.get("crime")
+        if c_id not in CRIMES: return False, "نوع العملية غير صالح."
+        c = CRIMES[c_id]
+        if random.random() < c["risk"]:
+            fine = min(state["cash"], random.randint(4000, 18000))
+            state["cash"] -= fine
+            state["jail_until"] = now() + c["jail"]
+            log_event(f"🚨 قبض عليك البوليس متلبساً بـ [{c['name']}]! غرامة {fine:,} وحكم سجن.")
+            return False, f"🚔 صفارات الإنذار تحاصرك! أودعت السجن لـ {c['jail']} ثانية وغرامة {fine:,} عملة."
         else:
-            return False, "الحدث غير معروف."
-        state["news"].insert(0, news)
-        state["news"] = state["news"][:12]
-        admin_log(f"غرفة المالك: إطلاق حدث اقتصادي — {news}")
-        return True, "تم إطلاق الحدث وانعكس أثره فورًا على الأسعار."
+            loot = random.randint(c["reward"][0], c["reward"][1])
+            state["cash"] += loot
+            log_event(f"💰 نجاح عملية [{c['name']}] والغنيمة {loot:,} كاش!")
+            return True, f"هروب أسطوري! كسبت {loot:,} عملة صافية في جيبك."
 
-    if kind.startswith("m_"):
-        try:
-            mine_id = int(data.get("id"))
-        except Exception:
-            return False, "رقم المنجم غير صحيح."
-        m = find_mine(mine_id)
-        if not m:
-            return False, "لم يتم العثور على هذا المنجم."
-        spec = MINE_TYPES[m["kind"]]
+    if t == "buy_land":
+        dist_id = d.get("district")
+        if dist_id not in DISTRICTS: return False, "الحي غير متوفر."
+        dist = DISTRICTS[dist_id]
+        owned = len([l for l in state["lands"] if l["district"] == dist_id])
+        if owned >= dist["max_slots"]: return False, "وصلت للحد الأقصى للتملك في هذا الحي."
+        if state["cash"] < dist["land_price"]: return False, f"قيمة الأرض {dist['land_price']:,} عملة."
+        state["cash"] -= dist["land_price"]
+        new_id = max([l["id"] for l in state["lands"]] + [0]) + 1
+        state["lands"].append({"id": new_id, "district": dist_id, "building": None, "rent_pool": 0, "last_rent": now()})
+        log_event(f"شراء صك أرض استثمارية رقم #{new_id} في {dist['name']}.")
+        return True, f"مبروك! صك الأرض ملكك الآن في {dist['name']}."
 
-        if kind == "m_sell":
-            amount = m["stock"]
-            if amount < 1:
-                return False, "لا يوجد مخزون يكفي للبيع حاليًا."
-            price = state["prices"][spec["resource"]]
-            total = round(amount * price)
-            m["stock"] = 0.0
+    if t == "build_property":
+        try: l_id = int(d.get("land_id"))
+        except: return False, "رقم الصك خاطئ."
+        land = next((l for l in state["lands"] if l["id"] == l_id), None)
+        if not land: return False, "الأرض غير موجودة."
+        if land["building"]: return False, "الأرض عليها مبنى قائم بالفعل."
+        b_kind = d.get("building")
+        if b_kind not in BUILDINGS: return False, "نوع العقار غير معروف."
+        b = BUILDINGS[b_kind]
+        if land["district"] not in b["districts"]: return False, "مخطط البلدية لا يسمح بهذا البناء هنا."
+        if state["cash"] < b["cost"]: return False, f"تكلفة التشييد {b['cost']:,} عملة."
+        state["cash"] -= b["cost"]
+        land["building"] = b_kind
+        land["last_rent"] = now()
+        land["rent_pool"] = 0
+        log_event(f"تشييد [{b['name']}] على الأرض صك #{land['id']}.")
+        return True, f"تم اكتمال البناء وتدشين عقارك بنجاح!"
+
+    if t == "collect_rent":
+        try: l_id = int(d.get("land_id"))
+        except: return False, "رقم الأرض غير صحيح."
+        land = next((l for l in state["lands"] if l["id"] == l_id), None)
+        if not land: return False, "الأرض غير متوفرة."
+        amt = int(land.get("rent_pool", 0))
+        if amt < 100: return False, "الإيجار المجمع قليل جداً حالياً."
+        land["rent_pool"] = 0
+        state["cash"] += amt
+        log_event(f"تحصيل إيجارات بقيمة +{amt:,} عملة من صك #{land['id']}.")
+        return True, f"تم تحصيل {amt:,} عملة وإيداعها في سيولتك!"
+
+    if t == "buy_factory":
+        f_kind = d.get("factory")
+        if f_kind not in FACTORIES: return False, "المصنع غير مسجل."
+        spec = FACTORIES[f_kind]
+        if state["cash"] < spec["cost"]: return False, f"قيمة المصنع وتجهيزاته {spec['cost']:,} عملة."
+        state["cash"] -= spec["cost"]
+        new_id = max([f.get("id", 0) for f in state.get("factories", [])] + [0]) + 1
+        state["factories"].append({"id": new_id, "kind": f_kind, "last": now()})
+        log_event(f"تدشين مجمع صناعي جديد: [{spec['name']}].")
+        return True, "تم افتتاح المصنع وبدء خطوط المعالجة الأوتوماتيكية!"
+
+    if t == "sell_product":
+        p_id = d.get("product")
+        if p_id not in PRODUCTS: return False, "المنتج غير متوفر."
+        cnt = state["inventory"].get(p_id, 0)
+        if cnt <= 0: return False, "مخزون هذا المنتج فارغ حالياً."
+        val = cnt * PRODUCTS[p_id]["price"]
+        state["inventory"][p_id] = 0
+        state["cash"] += val
+        log_event(f"تصدير كامل إنتاج [{PRODUCTS[p_id]['name']}] بمبلغ {val:,} عملة.")
+        return True, f"تم بيع الشحنة للأسواق العالمية وربحت {val:,} عملة كاش!"
+
+    if t == "buy_mine":
+        k = d.get("kind")
+        if k not in MINE_SPECS: return False, "نوع المنجم خاطئ."
+        s = MINE_SPECS[k]
+        if state["cash"] < s["cost"]: return False, f"قيمة رخصة المنجم {s['cost']:,} عملة."
+        state["cash"] -= s["cost"]
+        new_id = max([m["id"] for m in state["mines"]] + [0]) + 1
+        state["mines"].append({"id": new_id, "kind": k, "stock": 0, "cap": s["cap"], "machines": 1, "workers": s["crew"], "last": now()})
+        log_event(f"امتلاك وتصريح حقل تنقيب [{s['name']}] جديد.")
+        return True, "تم بدء أعمال الحفر والتنقيب رسمياً!"
+
+    if t == "mine_upgrade":
+        try: m_id = int(d.get("id"))
+        except: return False, "رقم المنجم خاطئ."
+        mine = next((m for m in state["mines"] if m["id"] == m_id), None)
+        if not mine: return False, "المنجم غير موجود."
+        s = MINE_SPECS[mine["kind"]]
+        up = d.get("up")
+        if up == "machine":
+            if state["cash"] < s["m_cost"]: return False, "السيولة لا تكفي لشراء الحفارة."
+            state["cash"] -= s["m_cost"]
+            mine["machines"] += 1
+            return True, "تم تشغيل حفارة هيدروليكية إضافية بالمنجم!"
+        elif up == "workers":
+            if state["cash"] < s["w_cost"]: return False, "السيولة لا تكفي لعقود العمالة."
+            state["cash"] -= s["w_cost"]
+            mine["workers"] += 4
+            return True, "تم توظيف طاقم حفر تشغيلي جديد!"
+        elif up == "sell_ore":
+            st = mine["stock"]
+            if st < 1: return False, "المخزون الخام فارغ."
+            p = state["prices"][s["res"]]
+            total = int(st * p)
+            mine["stock"] = 0
             state["cash"] += total
-            log_action(f"بيع مخزون المنجم #{m['id']} من {ASSETS[spec['resource']]['name']} بعائد {total:,} عملة")
-            return True, f"بعت المخزون كاملًا بسعر السوق وربحت {total:,} عملة."
+            log_event(f"بيع خام المنجم #{mine['id']} بالبورصة بقيمة {total:,} عملة.")
+            return True, f"تم تصريف الخام وحصلت على {total:,} عملة كاش!"
 
-        if kind == "m_workers":
-            cost = spec["worker_cost"]
-            if state["cash"] < cost:
-                return False, f"تحتاج {cost:,} عملة من السيولة."
-            state["cash"] -= cost
-            m["workers"] += 4
-            log_action(f"تعاقد منجم #{m['id']} مع 4 عمال تشغيليين افتراضيين")
-            return True, "انضم الفريق الجديد للعمل. تذكر: العمال يحتاجون آلات كافية للتشغيل."
+    if t == "trade_stock":
+        a_id, side = d.get("asset"), d.get("side")
+        try: qty = int(d.get("qty", 1))
+        except: return False, "الكمية خاطئة."
+        if qty <= 0 or a_id not in ASSETS: return False, "بيانات الصفقة غير سليمة."
+        p = state["prices"][a_id]
+        tot = int(p * qty)
+        if side == "buy":
+            if state["cash"] < tot: return False, f"تحتاج {tot:,} عملة لتنفيذ أمر الشراء."
+            state["cash"] -= tot
+            state["holdings"][a_id] = state["holdings"].get(a_id, 0) + qty
+            log_event(f"شراء {qty} سهم/وحدة من {ASSETS[a_id]['name']} بقيمة {tot:,}.")
+            return True, "تم تنفيذ الصفقة في البورصة فوراً."
+        elif side == "sell":
+            have = state["holdings"].get(a_id, 0)
+            if qty > have: return False, "لا تملك هذه الكمية في محفظتك."
+            state["holdings"][a_id] = have - qty
+            state["cash"] += tot
+            log_event(f"بيع {qty} سهم/وحدة من {ASSETS[a_id]['name']} بقيمة {tot:,}.")
+            return True, "تم البيع وإيداع العوائد في سيولتك."
 
-        if kind == "m_machine":
-            cost = spec["machine_cost"]
-            if state["cash"] < cost:
-                return False, f"تحتاج {cost:,} عملة من السيولة."
-            state["cash"] -= cost
-            m["machines"] += 1
-            log_action(f"توسعة الآلات في منجم #{m['id']}")
-            return True, "دخلت الآلة خط الإنتاج. تأكد من توفر عمالة كافية لتشغيلها."
-
-        if kind == "m_storage":
-            cost = spec["storage_cost"]
-            if state["cash"] < cost:
-                return False, f"تحتاج {cost:,} عملة من السيولة."
-            state["cash"] -= cost
-            m["capacity"] += spec["storage_add"]
-            log_action(f"توسعة خزان منجم #{m['id']}")
-            return True, "زِدنا سعة المخزن وسيستمر التجميع لفترة أطول."
-
-        if kind == "m_repair":
-            if m["condition"] >= 99.9:
-                return False, "الآلات تعمل بكفاءة شبه كاملة حاليًا."
-            cost = max(5000, round((100 - m["condition"]) * spec["price"] / 350))
-            if state["cash"] < cost:
-                return False, f"تكلفة الصيانة {cost:,} عملة وسيولتك لا تكفي."
-            state["cash"] -= cost
-            m["condition"] = 100
-            log_action(f"صيانة شاملة لمنجم #{m['id']} بقيمة {cost:,} عملة")
-            return True, "اكتملت الصيانة وعادت الكفاءة إلى 100%."
-
-    return False, "هذا الإجراء غير معروف."
-
-class Server(ThreadingHTTPServer):
-    daemon_threads = True
-    allow_reuse_address = True
+    return False, "أمر غير معروف."
 
 class Handler(BaseHTTPRequestHandler):
-    def reply(self, status, content, content_type):
+    def reply(self, status, content, c_type="application/json"):
         body = content.encode("utf-8")
         self.send_response(status)
-        self.send_header("Content-Type", content_type + "; charset=utf-8")
+        self.send_header("Content-Type", c_type + "; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
@@ -333,291 +378,520 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlparse(self.path).path
-        if path == "/" or path == "/index.html":
-            cfg = json.dumps(CONFIG, ensure_ascii=False)
-            page = HTML.replace("__ROGN_CFG__", cfg)
+        if path in ["/", "/index.html"]:
+            cfg_data = json.dumps({
+                "districts": DISTRICTS, "buildings": BUILDINGS,
+                "mines": MINE_SPECS, "factories": FACTORIES,
+                "products": PRODUCTS, "assets": ASSETS, "crimes": CRIMES
+            }, ensure_ascii=False)
+            page = HTML.replace("__GAME_CONFIG__", cfg_data)
             self.reply(200, page, "text/html")
             return
-        if path == "/api/state":
+        elif path == "/api/state":
             with LOCK:
-                produce(); update_market(); save_state()
-                snapshot = json.loads(json.dumps(state, ensure_ascii=False))
-            self.reply(200, json.dumps({"ok": True, "state": snapshot}, ensure_ascii=False), "application/json")
+                run_simulation()
+                save_state()
+                data = json.dumps({"ok": True, "state": state, "now": now()}, ensure_ascii=False)
+            self.reply(200, data)
             return
-        self.reply(404, "Not found", "text/plain")
+        self.reply(404, "Not Found", "text/plain")
 
     def do_POST(self):
-        if urlparse(self.path).path != "/api/action":
-            self.reply(404, "Not found", "text/plain")
+        if urlparse(self.path).path == "/api/act":
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            except:
+                self.reply(400, json.dumps({"ok": False, "msg": "خطأ في قراءة الطلب"}))
+                return
+            with LOCK:
+                run_simulation()
+                ok, msg = execute_action(payload)
+                save_state()
+                data = json.dumps({"ok": ok, "msg": msg, "state": state, "now": now()}, ensure_ascii=False)
+            self.reply(200, data)
             return
-        try:
-            length = int(self.headers.get("Content-Length", 0))
-            raw = self.rfile.read(min(length, 200000))
-            data = json.loads(raw.decode("utf-8") or "{}")
-        except Exception:
-            self.reply(400, json.dumps({"ok": False, "message": "تعذر قراءة الطلب."}), "application/json")
-            return
-        with LOCK:
-            produce(); update_market()
-            ok, message = execute_action(data)
-            save_state()
-            snapshot = json.loads(json.dumps(state, ensure_ascii=False))
-        self.reply(200, json.dumps({"ok": ok, "message": message, "state": snapshot}, ensure_ascii=False), "application/json")
+        self.reply(404, "Not Found", "text/plain")
 
-    def log_message(self, fmt, *args):
+    def log_message(self, format, *args):
         pass
 
 HTML = r'''<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>RØGN — لعبة الاقتصاد</title>
-<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>RØGN — إمبراطورية المال والصناعة</title>
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#070d10;--card:#101b22;--line:rgba(223,192,119,.14);--line2:rgba(255,255,255,.065);--gold:#e3c57f;--gold2:#f2da9d;--emerald:#2ec9a0;--red:#ee7c86;--text:#f3f0e9;--muted:#8e9ea5;--soft:#c3ccd0}
+:root{
+  --bg:#070d10;--card:#0f1a20;--card2:#14222a;--border:rgba(223,192,119,0.22);
+  --gold:#e2c47e;--gold2:#f4de9e;--green:#2ec9a0;--red:#ef6d78;--text:#f5f4f0;--muted:#8c9ea6;
+}
 *{box-sizing:border-box}
-body{margin:0;color:var(--text);font-family:Tajawal,Arial,sans-serif;background:radial-gradient(circle at 90% 0%,rgba(36,133,108,.15),transparent 30%),radial-gradient(circle at 5% 50%,rgba(216,185,108,.055),transparent 28%),var(--bg);min-height:100vh;font-variant-numeric:tabular-nums}
-button,input{font-family:inherit}button{cursor:pointer}
-.side{position:fixed;right:0;top:0;bottom:0;width:260px;background:linear-gradient(180deg,#0f1a20,#080f14);border-left:1px solid var(--line);padding:25px 16px;z-index:20}
-.brand{display:flex;align-items:center;gap:12px;padding:3px 10px 25px;border-bottom:1px solid var(--line2)}
-.mark{width:48px;height:48px;border-radius:15px;background:linear-gradient(135deg,#f4d891,#ae833c);color:#17170f;display:grid;place-items:center;font-size:24px;font-weight:900;box-shadow:0 12px 35px rgba(227,197,127,.14)}
-.brand h1{font-size:26px;margin:0}.brand small{font-size:9px;color:var(--gold);letter-spacing:2px}
-.sideLabel{font-size:10px;color:#677982;margin:26px 13px 10px}
-.navBtn{width:100%;border:0;background:transparent;color:#aab6bb;padding:13px 15px;border-radius:12px;text-align:right;margin:3px 0;font-weight:700;font-size:13px}
-.navBtn span{display:inline-block;width:28px;color:var(--gold)}
-.navBtn:hover{background:rgba(255,255,255,.035);color:#fff}
-.navBtn.active{color:var(--gold2);background:linear-gradient(90deg,rgba(227,197,127,.15),rgba(227,197,127,.035));box-shadow:inset -3px 0 0 var(--gold)}
-.serverInfo{position:absolute;bottom:20px;right:20px;left:20px;border:1px solid var(--line);border-radius:15px;padding:13px;font-size:11px}
-.dot{display:inline-block;width:7px;height:7px;background:var(--emerald);border-radius:50%;box-shadow:0 0 12px var(--emerald);margin-left:7px}
-.serverInfo small{color:var(--muted);display:block;margin-top:7px;line-height:1.7}
-.main{margin-right:260px;padding-bottom:45px}
-.top{position:sticky;top:0;z-index:15;height:76px;padding:0 30px;background:rgba(7,13,16,.84);backdrop-filter:blur(20px);display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line2)}
-.top h2{margin:0;font-size:18px}.top small{color:var(--muted);font-size:10px}
-.profile{display:flex;align-items:center;gap:9px;border:1px solid var(--line);padding:6px 11px;border-radius:13px;background:rgba(255,255,255,.025)}
-.avatar{width:31px;height:31px;border-radius:9px;background:linear-gradient(135deg,#285a4e,#142c27);display:grid;place-items:center;color:var(--gold2)}
-.ticker{overflow:hidden;border-bottom:1px solid var(--line2);background:#0b151b;padding:10px 24px;font-size:11px;color:var(--soft);white-space:nowrap}
-.ticker b{color:#fff;margin-right:5px}
-.wrap{max-width:1450px;margin:auto;padding:27px 30px}
-.head{display:flex;justify-content:space-between;align-items:end;gap:14px;margin-bottom:20px}
-.head h1{margin:5px 0;font-size:29px}.head p{margin:0;color:var(--muted);font-size:12px}
-.eyebrow{color:var(--gold);font-size:10px;font-weight:800;letter-spacing:1.8px}
-.hero{border:1px solid var(--line);border-radius:26px;padding:28px;margin-bottom:17px;position:relative;overflow:hidden;background:radial-gradient(circle at 15% 10%,rgba(227,197,127,.16),transparent 30%),linear-gradient(125deg,rgba(25,73,61,.63),rgba(15,25,31,.96) 56%,#2d271a)}
-.hero:after{content:"R";position:absolute;left:25px;top:-100px;font-size:330px;font-weight:900;color:rgba(255,255,255,.025)}
-.heroContent{position:relative;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:24px}
-.hero h2{font-size:34px;line-height:1.35;margin:10px 0}.hero p{max-width:660px;color:#b6c2c3;line-height:1.9;font-size:13px;margin:0}
-.netLabel{font-size:11px;color:var(--muted)}.net{font-size:32px;font-weight:900;color:var(--gold2);margin:6px 0;white-space:nowrap}
-.badges{display:flex;gap:7px;flex-wrap:wrap}
-.badge{display:inline-block;border-radius:30px;padding:5px 10px;font-size:10px;background:rgba(46,201,160,.11);color:var(--emerald)}
-.badge.gold{background:rgba(227,197,127,.11);color:var(--gold2)}.badge.red{background:rgba(238,124,134,.11);color:var(--red)}
-.btn{border:1px solid var(--line);background:#18272f;color:var(--text);padding:11px 15px;border-radius:11px;font-weight:700;font-size:12px}
-.btn:hover{border-color:rgba(227,197,127,.4)}
-.btn.gold{background:linear-gradient(135deg,#f0d58f,#bc9247);color:#18160e;border:0}
-.btn.green{background:rgba(46,201,160,.12);color:var(--emerald);border-color:rgba(46,201,160,.25)}
-.btn.red{background:rgba(238,124,134,.12);color:var(--red);border-color:rgba(238,124,134,.23)}
-.btn.small{padding:8px 11px;font-size:11px}
-.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
-.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:15px}
-.card,.panel{background:linear-gradient(145deg,rgba(21,34,42,.97),rgba(12,21,27,.97));border:1px solid var(--line2);border-radius:20px;padding:19px}
-.stat label{display:block;color:var(--muted);font-size:11px}.stat strong{display:block;font-size:23px;margin:9px 0}.stat small{font-size:10px;color:#8da39d}
-.grid{display:grid;grid-template-columns:1.65fr 1fr;gap:14px;margin-bottom:14px}
-.panelTitle{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
-.panelTitle h3{margin:0;font-size:15px}.panelTitle small{color:var(--muted);font-size:10px}
-.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
-.chip{border:1px solid var(--line2);background:#142129;color:var(--muted);padding:7px 11px;border-radius:9px;font-size:11px}
-.chip.active{color:var(--gold2);border-color:var(--line);background:rgba(227,197,127,.1)}
-.chart{width:100%;overflow:hidden;direction:ltr}.chart svg{width:100%;height:auto}
-.up{color:var(--emerald)!important}.down{color:var(--red)!important}
-.news{padding:12px 0;border-bottom:1px solid var(--line2);font-size:12px;line-height:1.8}.news:last-child{border:0}.news small{display:block;color:var(--muted);font-size:10px}
-.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.listRow{padding:11px 0;border-bottom:1px solid var(--line2);font-size:12px}.listRow:last-child{border:0}
-.assetGrid{display:grid;grid-template-columns:repeat(2,1fr);gap:13px}
-.assetCard h3{font-size:18px;margin:8px 0 2px}.assetCard small{color:var(--muted)}
-.iconBox{width:43px;height:43px;border-radius:13px;border:1px solid var(--line);background:linear-gradient(135deg,rgba(227,197,127,.17),transparent);display:grid;place-items:center;color:var(--gold2);font-size:11px;font-weight:900}
-.price{font-size:30px;font-weight:900;margin:16px 0 4px;direction:ltr;text-align:right}
-.qty{width:80px;background:#0a1318;color:#fff;border:1px solid var(--line);border-radius:9px;padding:9px;text-align:center}
-.input{width:100%;background:#0a1318;color:#fff;border:1px solid var(--line);border-radius:11px;padding:13px;font-size:15px;margin:8px 0;outline:none}
-.vault{border:1px solid var(--line);border-radius:24px;padding:26px;background:radial-gradient(circle at 15% 25%,rgba(227,197,127,.16),transparent 35%),linear-gradient(135deg,#17352f,#0e1b22)}
-.vault .num{font-size:37px;color:var(--gold2);font-weight:900;margin:10px 0}
-.progress{height:8px;border-radius:20px;background:#081015;overflow:hidden;margin:11px 0}.progress i{display:block;height:100%;background:linear-gradient(90deg,#25a982,#ecd080);border-radius:20px}
-.mineShop{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:17px}
-.shopCard .priceTag{font-size:21px;color:var(--gold2);font-weight:900;margin:13px 0}
-.mineCard{overflow:hidden;padding:0;margin-bottom:15px}.mineBody{display:grid;grid-template-columns:330px 1fr}
-.mineVisual{position:relative;min-height:280px;background:linear-gradient(145deg,#19332e,#0c171c)}.mineVisual svg{width:100%;height:100%;position:absolute;inset:0}
-.mineVisualLabel{position:absolute;right:15px;top:15px;z-index:2}.mineInfo{padding:21px}
-.statPills{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}.statPills span{background:#0c171d;border:1px solid var(--line2);padding:7px 10px;border-radius:9px;font-size:11px}
-.miniActions{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
-.notice{border:1px solid rgba(227,197,127,.23);background:rgba(227,197,127,.065);border-radius:14px;padding:14px;color:#e2d2aa;font-size:11px;line-height:1.9;margin-bottom:15px}
-.adminGrid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
-.log{padding:10px 0;border-bottom:1px solid var(--line2);font-size:11px;color:var(--soft)}
-.mobileNav{display:none}
-.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,100px);z-index:200;background:#eed18b;color:#17150e;font-weight:800;font-size:12px;padding:12px 20px;border-radius:12px;max-width:90%;text-align:center;transition:.25s;box-shadow:0 20px 50px #000}
-.toast.show{transform:translate(-50%,0)}.toast.bad{background:#ee7c86;color:#1c0e10}
-@media(max-width:1050px){.kpis{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}.mineShop{grid-template-columns:1fr 1fr}.mineBody{grid-template-columns:1fr}.mineVisual{min-height:230px}}
-@media(max-width:720px){.side{display:none}.main{margin:0;padding-bottom:82px}.top{height:65px;padding:0 14px}.top h2{font-size:15px}.top small{display:none}.wrap{padding:17px 12px}.head h1{font-size:23px}.head p{font-size:11px}.hero{padding:22px 18px}.heroContent{flex-direction:column;align-items:flex-start}.hero h2{font-size:26px}.net{font-size:27px}.kpis{gap:8px}.card,.panel{padding:15px;border-radius:17px}.stat strong{font-size:17px}.assetGrid,.mineShop{grid-template-columns:1fr}.price{font-size:27px}.vault .num{font-size:29px}.mineBody{display:block}.mineVisual{min-height:215px}.mineInfo{padding:17px}.mobileNav{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;right:0;left:0;bottom:0;height:68px;z-index:50;background:rgba(9,17,22,.97);border-top:1px solid var(--line)}.mobileNav button{border:0;background:transparent;color:#88989e;font-size:9px;font-weight:700}.mobileNav button b{display:block;font-size:18px;margin-bottom:3px}.mobileNav button.active{color:var(--gold2)}}
+body{margin:0;font-family:Tajawal,sans-serif;background:radial-gradient(circle at 85% 0%,rgba(46,201,160,0.15),transparent 40%),radial-gradient(circle at 10% 45%,rgba(226,196,126,0.08),transparent 35%),var(--bg);color:var(--text);min-height:100vh;padding-bottom:80px;overflow-x:hidden}
+button,input,select{font-family:inherit}
+button{cursor:pointer;transition:0.18s;border:none}
+button:active{transform:scale(0.96)}
+
+/* Navbar */
+.topbar{position:sticky;top:0;z-index:25;background:rgba(7,13,16,0.88);backdrop-filter:blur(18px);border-bottom:1px solid var(--border);padding:12px 20px;display:flex;justify-content:space-between;align-items:center}
+.logo{display:flex;align-items:center;gap:12px}
+.mark{width:44px;height:44px;border-radius:12px;background:linear-gradient(135deg,#f4de9e,#aa8139);color:#12120e;display:grid;place-items:center;font-size:24px;font-weight:900;box-shadow:0 0 25px rgba(226,196,126,0.25)}
+.logo h1{margin:0;font-size:22px;letter-spacing:1px}
+.logo small{color:var(--gold);font-size:10px;display:block}
+.stat-pill{display:flex;gap:10px}
+.sp-box{background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:10px;padding:6px 14px;font-size:12px}
+.sp-box b{color:var(--gold2);display:block;font-size:15px}
+
+/* Tabs Nav */
+.nav-wrap{display:flex;gap:6px;overflow-x:auto;padding:12px 18px;background:#091216;border-bottom:1px solid rgba(255,255,255,0.06)}
+.nav-btn{background:transparent;color:var(--muted);padding:10px 18px;border-radius:10px;white-space:nowrap;font-weight:800;font-size:14px}
+.nav-btn.active{background:linear-gradient(135deg,rgba(226,196,126,0.22),rgba(226,196,126,0.06));color:var(--gold2);border:1px solid var(--border)}
+
+/* Content */
+.container{max-width:1200px;margin:auto;padding:20px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid rgba(255,255,255,0.08);border-radius:18px;padding:20px;position:relative;overflow:hidden}
+
+/* UI Elements */
+.badge{padding:4px 9px;border-radius:20px;font-size:11px;font-weight:800;background:rgba(46,201,160,0.14);color:var(--green)}
+.badge.gold{background:rgba(226,196,126,0.14);color:var(--gold2)}
+.badge.red{background:rgba(239,109,120,0.14);color:var(--red)}
+.btn{background:#182730;color:#fff;border:1px solid var(--border);border-radius:10px;padding:12px 18px;font-weight:800;font-size:13px}
+.btn.gold{background:linear-gradient(135deg,#f0d793,#b78e41);color:#12120e;border:none}
+.btn.green{background:rgba(46,201,160,0.2);color:var(--green);border-color:rgba(46,201,160,0.35)}
+.btn.red{background:rgba(239,109,120,0.2);color:var(--red);border-color:rgba(239,109,120,0.35)}
+.btn.small{padding:8px 12px;font-size:12px}
+.input{width:100%;background:#081014;border:1px solid var(--border);border-radius:10px;padding:12px;color:#fff;margin:8px 0;font-size:15px;outline:none}
+
+/* Animated SVG Mine Graphics */
+.mine-scene{position:relative;width:100%;height:180px;background:linear-gradient(180deg,#122129,#091216);border-radius:14px;overflow:hidden;margin-bottom:14px;border:1px solid var(--border)}
+.piston{transform-origin:top;animation:pistonPump 1.2s infinite ease-in-out alternate}
+.cogwheel{transform-origin:center;animation:spinCog 3s infinite linear}
+.drill-head{animation:drillVibrate 0.15s infinite alternate}
+.steam{animation:fadeUp 1.8s infinite ease-out}
+.nugget{animation:beltMove 2.2s infinite linear}
+
+@keyframes pistonPump{ 0%{transform:scaleY(0.7)} 100%{transform:scaleY(1.15)} }
+@keyframes spinCog{ 100%{transform:rotate(360deg)} }
+@keyframes drillVibrate{ 0%{transform:translateY(0)} 100%{transform:translateY(4px)} }
+@keyframes fadeUp{ 0%{opacity:0.8;transform:translateY(0) scale(0.8)} 100%{opacity:0;transform:translateY(-25px) scale(1.4)} }
+@keyframes beltMove{ 0%{transform:translateX(0)} 100%{transform:translateX(80px)} }
+
+/* Sirens & Jail Animation */
+.jail-banner{position:relative;background:linear-gradient(90deg,#481418,#731e26);border:2px solid var(--red);border-radius:16px;padding:18px;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;box-shadow:0 0 30px rgba(239,109,120,0.3)}
+.siren-light{position:absolute;top:0;left:0;right:0;bottom:0;pointer-events:none;border-radius:16px;animation:sirenFlash 0.9s infinite alternate;opacity:0.25}
+@keyframes sirenFlash{ 0%{background:rgba(255,0,0,0.4)} 100%{background:rgba(0,120,255,0.4)} }
+
+/* Floating Cash Gain Animation */
+.floating-num{position:fixed;pointer-events:none;color:#2ec9a0;font-weight:900;font-size:22px;z-index:100;animation:floatUp 1.4s forwards ease-out;text-shadow:0 2px 10px rgba(0,0,0,0.8)}
+@keyframes floatUp{ 0%{opacity:1;transform:translateY(0)} 100%{opacity:0;transform:translateY(-70px)} }
+
+/* Toast */
+.toast{position:fixed;bottom:25px;left:50%;transform:translate(-50%,120px);z-index:110;background:#eed28e;color:#12100a;padding:12px 24px;border-radius:12px;font-weight:800;font-size:14px;transition:0.28s;box-shadow:0 15px 40px rgba(0,0,0,0.6);max-width:90%;text-align:center}
+.toast.show{transform:translate(-50%,0)}
+.toast.bad{background:#ef6d78;color:#fff}
 </style>
 </head>
 <body>
-<aside class="side">
- <div class="brand"><div class="mark">R</div><div><h1>RØGN</h1><small>SOVEREIGN ECONOMY</small></div></div>
- <div class="sideLabel">مجلس الثروة</div>
- <button class="navBtn active" data-nav="home"><span>◈</span>المجلس الرئيسي</button>
- <button class="navBtn" data-nav="mines"><span>⛏</span>مناجمي وإنتاجي</button>
- <button class="navBtn" data-nav="market"><span>▥</span>السوق والاستثمار</button>
- <button class="navBtn" data-nav="bank"><span>▣</span>البنك والشغل</button>
- <div class="sideLabel">السيادة والتحكم</div>
- <button class="navBtn" data-nav="admin"><span>♛</span>غرفة المالك</button>
- <div class="serverInfo"><div><i class="dot"></i><b>متصل بخادم RØGN</b></div><small>بيانات اللعبة تُحفظ على الخادم<br>نسخة تأسيسية قابلة للتطوير</small></div>
-</aside>
-<div class="main">
- <header class="top"><div><h2 id="pageTitle">المجلس الرئيسي</h2><small>عالم RØGN الاقتصادي · موسم التأسيس</small></div>
- <div class="profile"><div class="avatar">R</div><div><b style="font-size:11px">المالك</b><small style="display:block;color:var(--gold)">أعلى صلاحية</small></div></div></header>
- <div class="ticker" id="ticker"></div>
- <main class="wrap" id="view"></main>
+
+<header class="topbar">
+  <div class="logo">
+    <div class="mark">R</div>
+    <div><h1>RØGN</h1><small>الإمبراطورية الاقتصادية السيادية</small></div>
+  </div>
+  <div class="stat-pill">
+    <div class="sp-box"><span style="color:var(--muted)">كاش باليد:</span> <b id="topCash">0</b></div>
+    <div class="sp-box"><span style="color:var(--muted)">خزينة البنك:</span> <b id="topBank">0</b></div>
+  </div>
+</header>
+
+<div class="nav-wrap">
+  <button class="nav-btn active" onclick="tab('estate')">🏛️ الأراضي والعقارات</button>
+  <button class="nav-btn" onclick="tab('mines')">⛏️ المناجم والمصانع</button>
+  <button class="nav-btn" onclick="tab('market')">📈 البورصة والأسهم</button>
+  <button class="nav-btn" onclick="tab('bank')">💳 البنك والقروض</button>
+  <button class="nav-btn" onclick="tab('crime')">🔫 الحرامية والسجون</button>
 </div>
-<nav class="mobileNav">
- <button class="active" data-nav="home"><b>◈</b>الرئيسية</button>
- <button data-nav="mines"><b>⛏</b>المناجم</button>
- <button data-nav="market"><b>▥</b>السوق</button>
- <button data-nav="bank"><b>▣</b>البنك</button>
- <button data-nav="admin"><b>♛</b>المالك</button>
-</nav>
+
+<main class="container" id="appView"></main>
 <div class="toast" id="toast"></div>
 
 <script>
-const CFG = __ROGN_CFG__;
+const CFG = __GAME_CONFIG__;
 let S = null;
-const ui = {tab:"home", asset:"tech", filter:"all"};
-const titles = {home:"المجلس الرئيسي",mines:"المناجم والإنتاج",market:"السوق والاستثمار",bank:"البنك والشغل",admin:"غرفة المالك"};
-function fmt(n,dec=0){return Number(n).toLocaleString("en-US",{minimumFractionDigits:dec,maximumFractionDigits:dec})}
-function priceText(id,p){const d=CFG.assets[id];return fmt(p===undefined?S.prices[id]:p,d.dec)}
-function money(n){return fmt(Math.round(n))+' <small style="color:var(--gold);font-size:.45em">عملة</small>'}
-function rate(m){const s=CFG.mines[m.kind];const need=Math.max(1,m.machines*s.crew);return m.machines*s.rate*Math.min(1,m.workers/need)*(m.condition/100)}
-function portfolioValue(){return Object.keys(CFG.assets).reduce((sum,id)=>sum+(S.holdings[id]||0)*S.prices[id],0)}
-function minesValue(){return S.mines.reduce((sum,m)=>{const s=CFG.mines[m.kind];return sum+s.price*.62+(m.machines-1)*s.machine_cost*.65+(m.workers-s.crew)*2500},0)}
-function netWorth(){return S.cash+S.bank+portfolioValue()+minesValue()}
-function change(id){const h=S.history[id]||[S.prices[id]];const first=h[Math.max(0,h.length-16)]||h[0];return (S.prices[id]/first-1)*100}
-function changeHTML(id){const p=change(id);return `<b class="${p>=0?'up':'down'}" style="font-size:12px">${p>=0?'+':''}${p.toFixed(2)}%</b>`}
-function spark(id,w=150,h=48,color){const values=S.history[id]||[1];const min=Math.min(...values),max=Math.max(...values),range=max-min||1;const points=values.map((v,i)=>`${(i/(values.length-1)*w).toFixed(1)},${(h-4-(v-min)/range*(h-10)).toFixed(1)}`).join(' ');return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><polyline points="${points}" fill="none" stroke="${color||'#e3c57f'}" stroke-width="2.2" stroke-linecap="round"/></svg>`}
-function mainChart(id){const values=S.history[id]||[1],w=700,h=230;const min=Math.min(...values)*.997,max=Math.max(...values)*1.003,range=max-min||1;const coords=values.map((v,i)=>[i/(values.length-1)*w,h-20-(v-min)/range*(h-48)]);const pts=coords.map(p=>p.map(n=>n.toFixed(1)).join(',')).join(' ');return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><defs><linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e3c57f" stop-opacity=".27"/><stop offset="1" stop-color="#e3c57f" stop-opacity="0"/></linearGradient></defs>${[35,85,135,185].map(y=>`<line x1="0" x2="${w}" y1="${y}" y2="${y}" stroke="rgba(255,255,255,.055)" stroke-dasharray="5 8"/>`).join('')}<polygon points="0,${h} ${pts} ${w},${h}" fill="url(#chartFill)"/><polyline points="${pts}" fill="none" stroke="#e3c57f" stroke-width="3" stroke-linecap="round"/></svg>`}
-function mineArt(m){const color=m.kind==="gold"?"#e6c66e":m.kind==="iron"?"#b7c2c8":"#d58d62";const id="sky"+m.id;return `<svg viewBox="0 0 420 300" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#294943"/><stop offset="1" stop-color="#0b171b"/></linearGradient></defs><rect width="420" height="300" fill="url(#${id})"/><circle cx="325" cy="62" r="60" fill="rgba(236,204,120,.08)"/><path d="M0 175 70 100 135 142 220 65 300 140 365 94 420 130V300H0Z" fill="#1d3532"/><path d="M0 215 85 155 150 190 245 125 335 190 420 150V300H0Z" fill="#132724"/><path d="M0 250 120 205 210 245 310 190 420 230V300H0Z" fill="#0b1718"/><path d="M230 218h130l-30 58H198z" fill="#071012" opacity=".85"/><g stroke="${color}" stroke-width="5" fill="none" opacity=".85"><path d="M126 205V80h54l20 125M105 91h105M153 80v120M140 104h30"/></g><rect x="73" y="208" width="72" height="28" rx="4" fill="${color}" opacity=".8"/><path d="M138 211l35 27h42l-12 12h-47l-35-21z" fill="#d6b063" opacity=".85"/><circle cx="88" cy="241" r="14" fill="#071013" stroke="${color}" stroke-width="5"/><circle cx="132" cy="241" r="14" fill="#071013" stroke="${color}" stroke-width="5"/><g fill="${color}" opacity=".8"><circle cx="263" cy="234" r="3"/><circle cx="283" cy="248" r="4"/><circle cx="301" cy="231" r="3"/></g></svg>`}
+let currentTab = 'estate';
 
-const pages = {
-home(){const a=CFG.assets[ui.asset];return `
- <section class="hero"><div class="heroContent"><div>
-  <div class="eyebrow">RØGN · سيادتك الاقتصادية</div>
-  <h2>ابنِ ثروة تتحرك<br>في عالمٍ يتحرك بها.</h2>
-  <p>منجمك ينتج خامًا حقيقيًا داخل اقتصاد اللعبة، وسعره يتأثر بالسوق. فلوسك ليست أرقامًا معلقة؛ احسب استثمارك، وتابع عملاتك وعائدك.</p>
-  <div class="actions"><button class="btn gold" data-nav="mines">إدارة مناجمي</button><button class="btn" data-nav="market">دخول السوق</button></div>
- </div><div><div class="netLabel">صافي ثروتك المحسوبة من الأصول</div><div class="net">${money(netWorth())}</div>
- <div class="badges"><span class="badge gold">♛ المالك والمستثمر الأعلى</span><span class="badge">${S.mines.length} منجم تملكه</span></div></div></div></section>
- <section class="kpis">
-  <div class="card stat"><label>السيولة الجاهزة</label><strong>${money(S.cash)}</strong><small>متاحة للشراء والتشغيل</small></div>
-  <div class="card stat"><label>الرصيد في البنك</label><strong>${money(S.bank)}</strong><small>محفوظة في حسابك البنكي</small></div>
-  <div class="card stat"><label>قيمة محفظتك السوقية</label><strong>${money(portfolioValue())}</strong><small>تتغير قيمتها مع الأسعار</small></div>
-  <div class="card stat"><label>حالة سوق التداول</label><strong>${S.market_open?'<span class="up">مفتوح</span>':'<span class="down">متوقف</span>'}</strong><small>الأسعار تتحرك باستمرار</small></div>
- </section>
- <section class="grid">
-  <div class="panel"><div class="panelTitle"><div><h3>الرسم اللحظي للسوق</h3><small>${a.name} · ${a.symbol}</small></div></div>
-  <div class="chips">${Object.keys(CFG.assets).map(id=>`<button class="chip ${ui.asset===id?'active':''}" data-asset="${id}">${CFG.assets[id].name}</button>`).join('')}</div>
-  <div class="row"><div style="font-size:27px;font-weight:900">${priceText(ui.asset)} <small style="color:var(--muted);font-size:11px">عملة</small></div>${changeHTML(ui.asset)}</div>
-  <div class="chart">${mainChart(ui.asset)}</div></div>
-  <div class="panel"><div class="panelTitle"><h3>أخبار الاقتصاد</h3><span class="badge">مباشر</span></div>
-  ${S.news.slice(0,5).map((n,i)=>`<div class="news">${n}<small>${i===0?'آخر تحديث في السوق':'غرفة أخبار RØGN'}</small></div>`).join('')}</div>
- </section>`},
-market(){const ids=Object.keys(CFG.assets).filter(id=>ui.filter==='all'||CFG.assets[id].type===ui.filter);return `<div class="head"><div><div class="eyebrow">قاعة التداول</div><h1>السوق والاستثمار</h1><p>اشترِ وبِع بسعر الخادم الحالي، والكمية تدخل محفظتك فورًا.</p></div>
- <span class="badge ${S.market_open?'':'red'}">${S.market_open?'التداول مفتوح':'التداول متوقف'}</span></div>
- <div class="chips"><button class="chip ${ui.filter==='all'?'active':''}" data-filter="all">كل السوق</button><button class="chip ${ui.filter==='metal'?'active':''}" data-filter="metal">المعادن والذهب</button><button class="chip ${ui.filter==='stock'?'active':''}" data-filter="stock">أسهم الشركات</button></div>
- <section class="assetGrid">${ids.map(id=>{const a=CFG.assets[id];return `<article class="panel assetCard"><div class="row"><div class="row" style="justify-content:flex-start"><div class="iconBox">${a.symbol}</div><div><h3>${a.name}</h3><small>${a.typeName}</small></div></div><span class="badge ${a.type==='stock'?'':'gold'}">${a.type==='stock'?'سهم':'معدن'}</span></div>
-  <div class="price">${priceText(id)} <small style="font-size:11px;color:var(--muted)">عملة</small></div>
-  <div class="row">${changeHTML(id)}<div>${spark(id,135,43,a.type==='stock'?'#55d6b2':'#e3c57f')}</div></div>
-  <div class="row" style="margin-top:12px;font-size:11px;color:var(--muted)"><span>ملكك منه</span><b style="color:#fff">${fmt(S.holdings[id]||0)} وحدة</b></div>
-  <div class="row" style="justify-content:flex-start;margin-top:13px"><input class="qty" id="qty-${id}" value="1" inputmode="numeric" aria-label="الكمية">
-  <button class="btn gold small" data-trade="buy" data-id="${id}">شراء</button><button class="btn small" data-trade="sell" data-id="${id}">بيع</button></div></article>`}).join('')}</section>`},
-mines(){const mineCards=S.mines.map(m=>{const s=CFG.mines[m.kind],a=CFG.assets[s.resource],r=rate(m),need=m.machines*s.crew;const stock=Math.floor(m.stock);return `<article class="panel mineCard"><div class="mineBody">
-   <div class="mineVisual">${mineArt(m)}<div class="mineVisualLabel"><span class="badge gold">ملكية خاصة #${m.id}</span></div></div>
-   <div class="mineInfo"><div class="panelTitle"><div><h3 style="font-size:22px;margin:0">${s.name} ${m.id===1?'«الأصيل»':''}</h3><small>ينتج: ${a.name} · الحالة الإنتاجية</small></div><span class="badge">${m.condition>45?'يعمل':'يحتاج صيانة'}</span></div>
-   <div class="statPills"><span>السرعة: <b>${r.toFixed(1)}</b> وحدة/دقيقة</span><span>الآلات: <b>${m.machines}</b></span><span>العمال: <b>${m.workers}</b> / المطلوب ${need}</span><span>الجاهزية: <b>${Math.round(m.condition)}%</b></span></div>
-   <div class="progress"><i style="width:${Math.min(100,m.stock/m.capacity*100)}%"></i></div>
-   <div class="row" style="font-size:11px;color:var(--muted)"><div>المخزون: <b style="color:#fff">${fmt(stock)}</b> من ${fmt(m.capacity)}</div><div>سعر وحدة ${a.name}: <b style="color:var(--gold2)">${priceText(s.resource)}</b> عملة</div></div>
-   <div class="miniActions">
-    <button class="btn green small" data-ma="m_sell" data-id="${m.id}">بيع المخزون بسعر السوق</button>
-    <button class="btn small" data-ma="m_machine" data-id="${m.id}">حفارة جديدة · ${fmt(s.machine_cost)}</button>
-    <button class="btn small" data-ma="m_workers" data-id="${m.id}">+4 عمال افتراضيين · ${fmt(s.worker_cost)}</button>
-    <button class="btn small" data-ma="m_storage" data-id="${m.id}">توسعة المخزن · ${fmt(s.storage_cost)}</button>
-    <button class="btn small" data-ma="m_repair" data-id="${m.id}">صيانة ورفع الكفاءة</button>
-   </div></div></div></article>`}).join('');
- return `<div class="head"><div><div class="eyebrow">الأصول الإنتاجية الحقيقية</div><h1>المناجم والموارد</h1><p>الخام يتجمع بمرور الوقت في الخادم، والربح يأتي من بيعه لا من طباعة المال.</p></div><span class="badge gold">صافي قيمة المناجم تقريبًا ${fmt(minesValue())}</span></div>
- <div class="notice">قاعدة واقعية داخل اللعبة: الآلات وحدها لا تكفي. إذا كانت الآلات أكثر مما يستطيع العمال تشغيله يعمل المنجم بجزء من طاقته، والمخزن الممتلئ يوقف تراكم فائض الإنتاج.</div>
- <div class="panelTitle"><h3>سوق شراء مناجم جديدة</h3><small>يمكنك امتلاك أكثر من منجم من كل نوع</small></div>
- <section class="mineShop">${Object.keys(CFG.mines).map(k=>{const s=CFG.mines[k];return `<div class="panel shopCard"><div class="eyebrow">${CFG.assets[s.resource].name}</div><h3 style="margin:8px 0">${s.name}</h3><p style="color:var(--muted);font-size:11px;line-height:1.8">${s.desc}</p>
-  <div class="priceTag">${fmt(s.price)} <small style="font-size:11px">عملة</small></div>
-  <small style="color:var(--muted)">إنتاج أساسي ${s.rate} وحدة/دقيقة · طاقم ${s.crew} عمال لكل آلة</small>
-  <button class="btn gold" style="width:100%;margin-top:14px" data-buy-mine="${k}">شراء المنجم</button></div>`}).join('')}</section>
- <div class="panelTitle"><h3>مناجمك المملوكة الآن</h3><span class="badge">${S.mines.length} منجم</span></div>${mineCards}`},
-bank(){const left=Math.max(0,Math.ceil(S.work_ready-Date.now()/1000));return `<div class="head"><div><div class="eyebrow">الخزينة والدخل</div><h1>البنك والشغل</h1><p>إيداعك وسحبك حقيقيان في بياناتك المحفوظة، وكل حركة تظهر في السجل.</p></div><span class="badge gold">بنك RØGN المركزي</span></div>
- <section class="grid">
-  <div class="vault"><div class="eyebrow">الحساب الاستثماري الرئيسي</div><div style="margin-top:14px;color:var(--soft)">رصيدك داخل البنك</div><div class="num">${money(S.bank)}</div>
-  <div class="row" style="font-size:12px;color:var(--soft)"><span>السيولة باليد:</span><b>${money(S.cash)}</b></div>
-  <input class="input" id="bankAmount" inputmode="numeric" placeholder="اكتب المبلغ… مثال 50000">
-  <div class="actions"><button class="btn gold" data-bank="in">إيداع في البنك</button><button class="btn" data-bank="out">سحب إلى السيولة</button></div></div>
-  <div class="panel"><div class="panelTitle"><h3>السجل المالي</h3><small>آخر الحركات المسجلة</small></div>
-  ${S.logs.slice(0,8).map(x=>`<div class="listRow"><b style="color:var(--gold);margin-left:8px">${x[0]}</b>${x[1]}</div>`).join('')}</div>
- </section>
- <div class="panelTitle" style="margin-top:22px"><h3>وظائف ومهام براتب فوري</h3><span class="badge" id="workStatus">${left?`فترة الراحة: ${left} ثانية`:'جاهز للعمل'}</span></div>
- <section class="kpis" style="grid-template-columns:repeat(3,1fr)">${Object.keys(CFG.jobs).map(id=>{const j=CFG.jobs[id];return `<div class="card"><h3 style="margin:0 0 8px">${j.name}</h3><p style="color:var(--muted);font-size:11px;line-height:1.8;min-height:40px">${j.desc}</p><div style="color:var(--gold2);font-size:22px;font-weight:900">${fmt(j.wage)} عملة</div><button class="btn gold" style="width:100%;margin-top:13px" data-work="${id}">نفّذ المهمة الآن</button></div>`}).join('')}</section>`},
-admin(){return `<div class="head"><div><div class="eyebrow">غرفة السيادة</div><h1>غرفة المالك</h1><p>جرّب كيف يتصرف اقتصادك عندما تديره الإدارة.</p></div><span class="badge gold">♛ غرفة التحكم</span></div>
- <div class="notice">هذه الصلاحيات فعالة على بيانات اللعبة الحالية. لوحة إدارة اللاعبين المتعددين الحقيقية تجي في مرحلة الحسابات القادمة، وتكون محمية بصلاحيات الخادم وسجل رقابي.</div>
- <section class="grid">
-  <div class="panel"><div class="panelTitle"><div><h3>التحكم بالسوق والأحداث</h3><small>الأثر يظهر فور الضغط</small></div><span class="badge">تحكم مباشر</span></div>
-  <div class="adminGrid">
-   <button class="btn gold" data-ev="tech_boom">⚡ طفرة التقنية</button>
-   <button class="btn gold" data-ev="gold_demand">◆ طلب عالمي على الذهب</button>
-   <button class="btn" data-ev="industrial">⛏ صعود المعادن الصناعية</button>
-   <button class="btn red" data-ev="shock">↓ صدمة هبوط في الأسهم</button>
-   <button class="btn" data-ev="calm">استعادة الاستقرار</button>
-   <button class="btn ${S.market_open?'green':'red'}" data-market-toggle>${S.market_open?'إيقاف التداول مؤقتًا':'فتح التداول'}</button>
-  </div></div>
-  <div class="panel"><div class="panelTitle"><h3>السجل الرقابي</h3><small>من فعل ماذا</small></div>
-  ${S.admin_logs.map(x=>`<div class="log">◈ ${x}</div>`).join('')}</div>
- </section>`}
-};
+// Synthesized Audio Engine (Web Audio API)
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+let actx = null;
+function playSfx(type){
+  try{
+    if(!actx) actx = new AudioCtx();
+    const osc = actx.createOscillator();
+    const gain = actx.createGain();
+    osc.connect(gain);
+    gain.connect(actx.destination);
+    const now = actx.currentTime;
+    if(type === 'cash'){
+      osc.frequency.setValueAtTime(580, now);
+      osc.frequency.exponentialRampToValueAtTime(1200, now + 0.18);
+      gain.gain.setValueAtTime(0.3, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+      osc.start(now); osc.stop(now + 0.25);
+    } else if(type === 'siren'){
+      osc.frequency.setValueAtTime(450, now);
+      osc.frequency.linearRampToValueAtTime(800, now + 0.25);
+      gain.gain.setValueAtTime(0.35, now);
+      gain.gain.linearRampToValueAtTime(0.01, now + 0.35);
+      osc.start(now); osc.stop(now + 0.35);
+    }
+  }catch(e){}
+}
 
-function render(){if(!S)return;document.getElementById('view').innerHTML=pages[ui.tab]();document.getElementById('pageTitle').textContent=titles[ui.tab];document.querySelectorAll('.navBtn').forEach(b=>b.classList.toggle('active',b.dataset.nav===ui.tab));document.querySelectorAll('.mobileNav button').forEach(b=>b.classList.toggle('active',b.dataset.nav===ui.tab));renderTicker()}
-function renderTicker(){if(!S)return;document.getElementById('ticker').innerHTML=Object.keys(CFG.assets).map(id=>`<span style="margin-left:28px">${CFG.assets[id].name} <b>${priceText(id)}</b> · ${changeHTML(id)}</span>`).join('')+`<span style="margin-left:25px;color:var(--gold)">● السوق ${S.market_open?'مفتوح':'متوقف'}</span>`}
-function toast(text,bad){const t=document.getElementById('toast');t.textContent=text;t.className='toast show'+(bad?' bad':'');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.className='toast',2800)}
-async function refresh(silent=true){try{const r=await fetch('/api/state',{cache:'no-store'});const data=await r.json();S=data.state;render()}catch(e){if(!silent)toast('تعذر الاتصال بالخادم. تأكد أن الخادم يعمل.',true)}}
-async function act(payload){try{const r=await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const data=await r.json();if(data.state)S=data.state;render();toast(data.message||'تم تنفيذ الإجراء.',!data.ok)}catch(e){toast('انقطع الاتصال بالخادم.',true)}}
-document.addEventListener('click',e=>{
- const nav=e.target.closest('[data-nav]');if(nav){ui.tab=nav.dataset.nav;render();window.scrollTo(0,0);return}
- const a=e.target.closest('[data-asset]');if(a){ui.asset=a.dataset.asset;render();return}
- const f=e.target.closest('[data-filter]');if(f){ui.filter=f.dataset.filter;render();return}
- const trade=e.target.closest('[data-trade]');if(trade){const id=trade.dataset.id;const qty=document.getElementById('qty-'+id).value;act({type:'trade',asset:id,qty:qty,side:trade.dataset.trade});return}
- const bm=e.target.closest('[data-buy-mine]');if(bm){act({type:'buy_mine',mine_kind:bm.dataset.buyMine});return}
- const ma=e.target.closest('[data-ma]');if(ma){act({type:ma.dataset.ma,id:Number(ma.dataset.id)});return}
- const bank=e.target.closest('[data-bank]');if(bank){act({type:'bank',mode:bank.dataset.bank,amount:document.getElementById('bankAmount').value});return}
- const work=e.target.closest('[data-work]');if(work){act({type:'work',job:work.dataset.work});return}
- const mt=e.target.closest('[data-market-toggle]');if(mt){act({type:'market_toggle'});return}
- const ev=e.target.closest('[data-ev]');if(ev){act({type:'event',event:ev.dataset.ev});return}
-});
-setInterval(()=>{const el=document.getElementById('workStatus');if(!S||!el)return;const left=Math.max(0,Math.ceil(S.work_ready-Date.now()/1000));el.textContent=left?`فترة الراحة: ${left} ثانية`:'جاهز للعمل'},1000);
-setInterval(()=>{if(document.hidden)return;refresh(true)},4500);
-refresh(false);
+function spawnFloatNum(txt, e){
+  const div = document.createElement('div');
+  div.className = 'floating-num';
+  div.innerText = txt;
+  const x = e ? (e.clientX || window.innerWidth/2) : window.innerWidth/2;
+  const y = e ? (e.clientY || window.innerHeight/2) : window.innerHeight/2;
+  div.style.left = (x - 40) + 'px';
+  div.style.top = (y - 30) + 'px';
+  document.body.appendChild(div);
+  setTimeout(() => div.remove(), 1400);
+}
+
+function fmt(n){ return Number(n||0).toLocaleString('en-US'); }
+
+function toast(msg, bad=false){
+  const t = document.getElementById('toast');
+  t.innerText = msg;
+  t.className = 'toast show' + (bad ? ' bad' : '');
+  clearTimeout(t.timer);
+  t.timer = setTimeout(() => t.className = 'toast', 2800);
+}
+
+async function act(payload, e){
+  try{
+    const res = await fetch('/api/act', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)
+    });
+    const d = await res.json();
+    if(d.state) S = d.state;
+    render();
+    toast(d.msg, !d.ok);
+    if(d.ok){
+      playSfx('cash');
+      if(payload.type.includes('collect') || payload.type.includes('sell') || payload.type.includes('crime')){
+        spawnFloatNum('+ ربح كاش! 💸', e);
+      }
+    } else if(payload.type === 'commit_crime'){
+      playSfx('siren');
+    }
+  }catch(err){
+    toast('تعذر الاتصال بالخادم!', true);
+  }
+}
+
+async function loadState(){
+  try{
+    const res = await fetch('/api/state');
+    const d = await res.json();
+    S = d.state;
+    render();
+  }catch(e){}
+}
+
+function tab(name){
+  currentTab = name;
+  document.querySelectorAll('.nav-btn').forEach(b => {
+    b.classList.toggle('active', b.getAttribute('onclick').includes(name));
+  });
+  render();
+}
+
+function render(){
+  if(!S) return;
+  document.getElementById('topCash').innerText = fmt(S.cash) + ' عملة';
+  document.getElementById('topBank').innerText = fmt(S.bank) + ' عملة';
+
+  const view = document.getElementById('appView');
+  let html = '';
+
+  const jailSeconds = Math.max(0, Math.ceil(S.jail_until - Date.now()/1000));
+  if(jailSeconds > 0){
+    html += `
+    <div class="jail-banner">
+      <div class="siren-light"></div>
+      <div>
+        <b style="font-size:18px;color:#fff">🚔 خلف القضبان — زنزانة التحقيق المركزي!</b>
+        <div style="font-size:12px;color:#ffcad0;margin-top:5px">المحكومية متبقي عليها: <b>${jailSeconds} ثانية</b>. جميع أملاكك معلقة تحت الحظر.</div>
+      </div>
+      <button class="btn gold" onclick="act({type:'bail'}, event)">دفع كفالة الإفراج (35,000 عملة)</button>
+    </div>`;
+  }
+
+  if(currentTab === 'estate') html += renderEstate();
+  if(currentTab === 'mines') html += renderMines();
+  if(currentTab === 'market') html += renderMarket();
+  if(currentTab === 'bank') html += renderBank();
+  if(currentTab === 'crime') html += renderCrime();
+
+  view.innerHTML = html;
+}
+
+// 1. الأراضي والعقارات
+function renderEstate(){
+  let landsHtml = S.lands.map(l => {
+    const dist = CFG.districts[l.district];
+    const b = l.building ? CFG.buildings[l.building] : null;
+    return `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:start">
+        <div>
+          <span class="badge gold">${dist.name}</span>
+          <h3 style="margin:8px 0 3px">صك ملكية #${l.id}</h3>
+        </div>
+        <span class="badge">${b ? 'مشروع مشيّد' : 'أرض فضاء'}</span>
+      </div>
+      <p style="color:var(--muted);font-size:12px">${b ? b.name + ' — ' + b.desc : 'أرض استثمارية خام جاهزة للتراخيص.'}</p>
+      
+      ${b ? `
+        <div style="background:#091216;padding:12px;border-radius:12px;margin:12px 0;border:1px solid rgba(46,201,160,0.2)">
+          <div style="font-size:11px;color:var(--muted)">الإيجار المتراكم بخزنة العقار:</div>
+          <b style="color:var(--green);font-size:22px">${fmt(Math.floor(l.rent_pool))} عملة</b>
+          <div style="font-size:11px;color:var(--muted);margin-top:3px">معدل العائد: ${fmt(b.rent)} عملة / دقيقة</div>
+        </div>
+        <button class="btn green" style="width:100%" onclick="act({type:'collect_rent', land_id:${l.id}}, event)">💰 تحصيل الأرباح الآن</button>
+      ` : `
+        <div style="margin:12px 0">
+          <label style="font-size:11px;color:var(--muted)">اختر المشروع المعتمد للحي:</label>
+          <select class="input" id="build-${l.id}">
+            ${Object.keys(CFG.buildings).filter(k => CFG.buildings[k].districts.includes(l.district)).map(k => `
+              <option value="${k}">${CFG.buildings[k].name} (التكلفة: ${fmt(CFG.buildings[k].cost)} عملة)</option>
+            `).join('')}
+          </select>
+          <button class="btn gold" style="width:100%" onclick="act({type:'build_property', land_id:${l.id}, building:document.getElementById('build-${l.id}').value}, event)">🏗️ تشييد المبنى فوراً</button>
+        </div>
+      `}
+    </div>`;
+  }).join('');
+
+  return `
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+    <div><h2>🏛️ الأراضي والعقارات المملوكة</h2><p style="color:var(--muted);margin:0;font-size:12px">العقارات تضخ عوائد إيجار مستمرة في حسابك.</p></div>
+    <span class="badge gold">${S.lands.length} صكوك رسمية</span>
+  </div>
+  <div class="grid3">${landsHtml}</div>
+  
+  <h2 style="margin:30px 0 14px">🛒 شراء صكوك أراضٍ جديدة في المخططات</h2>
+  <div class="grid3">
+    ${Object.keys(CFG.districts).map(k => {
+      const d = CFG.districts[k];
+      return `
+      <div class="card">
+        <h3 style="margin:0 0 6px">${d.name}</h3>
+        <p style="color:var(--muted);font-size:12px;min-height:38px">${d.desc}</p>
+        <div style="font-size:22px;color:var(--gold2);font-weight:900;margin:12px 0">${fmt(d.land_price)} عملة</div>
+        <button class="btn gold" style="width:100%" onclick="act({type:'buy_land', district:'${k}'}, event)">امتلاك صك الأرض</button>
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
+// 2. المناجم والمصانع بأنيميشن حركي جبار
+function renderMines(){
+  let minesHtml = S.mines.map(m => {
+    const s = CFG.mines[m.kind];
+    const oreColor = m.kind==='gold'?'#ffd700':(m.kind==='copper'?'#e87d46':'#94a3b8');
+    return `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h3>⛏️ ${s.name} #${m.id}</h3>
+        <span class="badge gold">خط حفر شغال</span>
+      </div>
+
+      <!-- Animated Industrial Engine -->
+      <div class="mine-scene">
+        <svg viewBox="0 0 400 180" width="100%" height="100%">
+          <!-- Background Mountain & Shaft -->
+          <polygon points="0,180 80,60 180,180" fill="#142129"/>
+          <rect x="210" y="30" width="16" height="150" fill="#0c151a"/>
+          <!-- Steam vent -->
+          <circle cx="218" cy="25" r="7" fill="#fff" class="steam"/>
+          <circle cx="224" cy="18" r="5" fill="#fff" class="steam" style="animation-delay:0.5s"/>
+          <!-- Moving Piston -->
+          <g transform="translate(190,40)">
+            <rect x="0" y="0" width="12" height="60" fill="#334155" class="piston"/>
+            <rect x="-8" y="55" width="28" height="14" fill="#64748b"/>
+          </g>
+          <!-- Rotating Cogwheel -->
+          <g class="cogwheel" style="transform-origin: 290px 90px">
+            <circle cx="290" cy="90" r="28" fill="#1e293b" stroke="${oreColor}" stroke-width="4" stroke-dasharray="8 6"/>
+            <circle cx="290" cy="90" r="10" fill="#475569"/>
+          </g>
+          <!-- Drill Mast and Vibrating Bit -->
+          <line x1="80" y1="180" x2="80" y2="40" stroke="#475569" stroke-width="8"/>
+          <g class="drill-head" transform="translate(70,90)">
+            <polygon points="10,0 2,40 18,40" fill="${oreColor}"/>
+          </g>
+          <!-- Conveyor Belt with moving Ore -->
+          <rect x="250" y="140" width="150" height="10" rx="4" fill="#1e293b"/>
+          <circle cx="260" cy="136" r="5" fill="${oreColor}" class="nugget"/>
+          <circle cx="295" cy="136" r="6" fill="${oreColor}" class="nugget" style="animation-delay:0.7s"/>
+          <circle cx="330" cy="136" r="5" fill="${oreColor}" class="nugget" style="animation-delay:1.4s"/>
+        </svg>
+      </div>
+
+      <div style="background:#091216;padding:12px;border-radius:12px;margin:12px 0">
+        <div style="display:flex;justify-content:space-between;font-size:12px">
+          <span>خام المخزن الجاهز:</span>
+          <b>${fmt(Math.floor(m.stock))} / ${fmt(m.cap)} وحدة</b>
+        </div>
+        <div style="font-size:11px;color:var(--muted);margin-top:6px">الحفارات: <b>${m.machines}</b> | العمالة: <b>${m.workers}</b></div>
+      </div>
+
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn green small" onclick="act({type:'mine_upgrade', id:${m.id}, up:'sell_ore'}, event)">بيع الخام كاش</button>
+        <button class="btn small" onclick="act({type:'mine_upgrade', id:${m.id}, up:'machine'}, event)">+حفارة (${fmt(s.m_cost)})</button>
+        <button class="btn small" onclick="act({type:'mine_upgrade', id:${m.id}, up:'workers'}, event)">+4 عمال (${fmt(s.w_cost)})</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  let invHtml = Object.keys(CFG.products).map(k => {
+    const p = CFG.products[k];
+    const qty = S.inventory[k] || 0;
+    return `
+    <div class="card" style="text-align:center">
+      <h4 style="margin:0">${p.name}</h4>
+      <div style="font-size:26px;font-weight:900;color:var(--green);margin:10px 0">${fmt(qty)} قطعة</div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:12px">قيمة التصدير: ${fmt(p.price)} عملة</div>
+      <button class="btn gold small" style="width:100%" onclick="act({type:'sell_product', product:'${k}'}, event)">تصدير للسوق العالمي</button>
+    </div>`;
+  }).join('');
+
+  return `
+  <h2>⛏️ المناجم وخطوط استخراج الثروات</h2>
+  <div class="grid2">${minesHtml}</div>
+
+  <h2 style="margin:30px 0 14px">🏭 المستودع والمنتجات المصنّعة</h2>
+  <div class="grid3">${invHtml}</div>
+
+  <h2 style="margin:30px 0 14px">🏗️ تأسيس مجمعات صناعية</h2>
+  <div class="grid3">
+    ${Object.keys(CFG.factories).map(k => {
+      const f = CFG.factories[k];
+      return `
+      <div class="card">
+        <h3>${f.name}</h3>
+        <p style="color:var(--muted);font-size:12px">${f.desc}</p>
+        <div style="font-size:18px;color:var(--gold2);font-weight:900;margin:10px 0">${fmt(f.cost)} عملة</div>
+        <button class="btn gold" style="width:100%" onclick="act({type:'buy_factory', factory:'${k}'}, event)">تدشين المجمع</button>
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
+// 3. البورصة والأسواق
+function renderMarket(){
+  return `
+  <h2>📈 البورصة العامة والأسواق المالية</h2>
+  <div class="grid2">
+    ${Object.keys(CFG.assets).map(k => {
+      const a = CFG.assets[k];
+      const p = S.prices[k];
+      const own = S.holdings[k] || 0;
+      return `
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:start">
+          <div><h3 style="margin:0">${a.name}</h3><small style="color:var(--gold)">رمز: ${a.symbol}</small></div>
+          <div style="font-size:24px;font-weight:900;color:var(--gold2)">${fmt(p)} عملة</div>
+        </div>
+        <div style="font-size:12px;color:var(--muted);margin:12px 0">رصيدك في المحفظة: <b>${fmt(own)} حصة</b></div>
+        <div style="display:flex;gap:8px">
+          <input class="input" style="margin:0;width:90px" type="number" value="1" id="stk-${k}">
+          <button class="btn gold" style="flex:1" onclick="act({type:'trade_stock', asset:'${k}', side:'buy', qty:document.getElementById('stk-${k}').value}, event)">شراء</button>
+          <button class="btn" style="flex:1" onclick="act({type:'trade_stock', asset:'${k}', side:'sell', qty:document.getElementById('stk-${k}').value}, event)">بيع</button>
+        </div>
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
+// 4. البنك والقروض
+function renderBank(){
+  return `
+  <h2>💳 البنك المركزي والخزينة الملكية</h2>
+  <div class="grid2">
+    <div class="card">
+      <h3>🏦 الإيداع والسحب النقدي</h3>
+      <p style="color:var(--muted);font-size:12px">الأموال المودعة بالبنك محمية بقفل سيادي ضد الحرامية.</p>
+      <input class="input" type="number" id="bankAmt" placeholder="اكتب المبلغ هنا...">
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <button class="btn gold" style="flex:1" onclick="act({type:'bank_op', mode:'in', amt:document.getElementById('bankAmt').value}, event)">إيداع في الخزينة</button>
+        <button class="btn" style="flex:1" onclick="act({type:'bank_op', mode:'out', amt:document.getElementById('bankAmt').value}, event)">سحب كاش باليد</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>📋 القروض والتسهيلات الائتمانية</h3>
+      <p style="color:var(--muted);font-size:12px">تمويلات استثمارية فورية للتوسع السريع بفائدة 18% فقط.</p>
+      ${S.loan > 0 ? `
+        <div style="background:#2d1215;padding:14px;border-radius:12px;border:1px solid var(--red);margin-bottom:12px">
+          <div style="font-size:12px;color:#ffcad0">إجمالي الدين المطلوب سداده:</div>
+          <b style="font-size:24px;color:#fff">${fmt(S.loan)} عملة</b>
+        </div>
+        <button class="btn green" style="width:100%" onclick="act({type:'pay_loan'}, event)">سداد كامل القرض وتصفية الدين</button>
+      ` : `
+        <div style="display:flex;gap:8px;flex-direction:column">
+          <button class="btn" onclick="act({type:'take_loan', amt:100000}, event)">طلب تمويل سريع (100,000 عملة)</button>
+          <button class="btn" onclick="act({type:'take_loan', amt:300000}, event)">قرض تطوير عقاري (300,000 عملة)</button>
+          <button class="btn gold" onclick="act({type:'take_loan', amt:1000000}, event)">تسهيل استثماري مليوني (1,000,000 عملة)</button>
+        </div>
+      `}
+    </div>
+  </div>`;
+}
+
+// 5. الحرامية والسرقات
+function renderCrime(){
+  return `
+  <h2>🔫 العمليات الخاصة وعالم الحرامية</h2>
+  <p style="color:var(--muted);font-size:12px;margin-bottom:18px">الضربات السريعة تجني ملايين، لكن الدوريات وعيون المباحث تترصد لك.</p>
+  <div class="grid3">
+    ${Object.keys(CFG.crimes).map(k => {
+      const c = CFG.crimes[k];
+      return `
+      <div class="card">
+        <h3 style="margin:0 0 6px">${c.name}</h3>
+        <p style="color:var(--muted);font-size:12px;min-height:36px">${c.desc}</p>
+        <div style="font-size:12px;color:var(--gold2);margin:12px 0">
+          الغنيمة: <b>${fmt(c.reward[0])} - ${fmt(c.reward[1])} عملة</b><br>
+          نسبة المداهمة: <b style="color:var(--red)">${Math.round(c.risk * 100)}%</b>
+        </div>
+        <button class="btn red" style="width:100%" onclick="act({type:'commit_crime', crime:'${k}'}, event)">تنفيذ السطو الآن</button>
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
+setInterval(loadState, 3500);
+loadState();
 </script>
 </body>
 </html>'''
 
 if __name__ == "__main__":
-    with LOCK:
-        produce()
-        save_state()
     server = Server(("0.0.0.0", PORT), Handler)
-    print("SERVER RUNNING")
-    print(f"PORT: {PORT}")
+    print(f"RØGN High-Grade Engine Running on Port {PORT}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
-
         server.server_close()
